@@ -13,6 +13,7 @@ from cos import config, db, fase1, rutas
 from tests import test_juez, test_whatsapp
 
 CFG = config.cargar(fichero="/no/existe", local="/no/existe")
+CFG["juez"]["auth"] = "plan"        # el claude de mentira no necesita clave
 
 
 class Fase1(unittest.TestCase):
@@ -50,6 +51,26 @@ class Fase1(unittest.TestCase):
         self.assertFalse(inf["claude"]["ok"])
         self.assertTrue(inf["base"]["ok"])
         self.assertTrue(inf["whatsapp"]["ok"])
+
+    def test_sin_la_clave_del_credito_el_resumen_dice_que_hacer(self):
+        import copy
+        from unittest import mock
+        from cos import juez
+        cfg = copy.deepcopy(CFG)
+        cfg["juez"]["auth"] = "credito_api"
+        with mock.patch.object(juez, "CLAVE_CREDITO", "/no/existe/clave_credito_api"):
+            raiz = test_whatsapp.Sincronizacion()._raiz_con_lista()
+            g = os.path.join(raiz, "00_Global")
+            with open(os.path.join(g, "master_todo.json"), "w", encoding="utf-8") as f:
+                json.dump({"updated": "x", "tasks": []}, f)
+            os.makedirs(os.path.join(g, "todo_deltas", "applied"))
+            ruta = os.path.join(tempfile.mkdtemp(), "cos.sqlite")
+            con = db.conectar(ruta)
+            exe, _ = test_juez.claude_de_mentira(test_juez.RESULTADO)
+            inf = fase1.correr(con, cfg, raiz, ruta, ejecutable=exe, ruta_wa=test_whatsapp.base_whatsapp())
+            con.close()
+        self.assertEqual(len(inf["claude"]["llamadas"]), 1)
+        self.assertIn("Falta la clave del crédito de API", fase1.resumen(inf))
 
     def test_fuera_del_mac_la_orden_no_hace_nada(self):
         with mock.patch.object(rutas, "es_el_mac", return_value=False), redirect_stdout(io.StringIO()):

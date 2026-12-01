@@ -1,8 +1,8 @@
 {
  "_nota": "Ajustes del programa cos (fase 1, 01/12/2026). Sin secretos: claves y tokens viven en ~/.aicos. Un ajuste solo de este Mac va en ~/.aicos/cos.local.json y gana a este fichero.",
  "juez": {
-  "_nota": "D7. auth = 'plan' (sesion de Claude Code de Benjamin, gasta los limites del plan) o 'credito_api' (clave de la organizacion de Console enlazada al plan, gasta el credito mensual de API; la clave se lee de ~/.aicos/clave_credito_api y solo se pasa al proceso de claude -p).",
-  "auth": "plan",
+  "_nota": "D7 (01/12/2026): el juez gasta el credito mensual de API del plan Max (100 $), nunca los limites semanales. Ese credito solo cubre claude -p con una clave de la organizacion de Console enlazada al plan: auth = 'credito_api', clave en ~/.aicos/clave_credito_api, que solo se pasa al proceso de claude -p. 'plan' (sesion de Claude Code) queda solo como vuelta atras manual.",
+  "auth": "credito_api",
   "modelo": "sonnet",
   "modelo_clasificar": "haiku",
   "tope_mes_usd": 80,

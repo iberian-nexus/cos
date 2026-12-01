@@ -145,9 +145,13 @@ def resumen(informe):
     for x in c.get("llamadas") or []:
         L.append("  %-20s %s  %.4f $  %s" % (x["prueba"], "OK " if x["ok"] else "!! ",
                                               x["coste_usd"] or 0, x.get("error") or ""))
-    if any(x.get("tipo_error") == "sesion" for x in c.get("llamadas") or []):
-        L.append("  -> La sesión de Claude Code está caducada: `claude auth login`, entra con la "
-                 "cuenta del plan y repite esta orden.")
+    errores = " ".join(str(x.get("error") or "") for x in c.get("llamadas") or [])
+    if "clave_credito_api" in errores:
+        L.append("  -> Falta la clave del crédito de API (D7): enlaza la organización de Console al "
+                 "plan, crea la clave y guárdala en ~/.aicos/clave_credito_api. Pasos en el README.")
+    elif any(x.get("tipo_error") == "sesion" for x in c.get("llamadas") or []):
+        L.append("  -> La credencial no vale: con auth='credito_api', revisa la clave; con "
+                 "auth='plan', `claude auth login` con la cuenta del plan.")
     w = informe.get("whatsapp") or {}
     if w.get("ok"):
         r = w.get("resumen") or {}

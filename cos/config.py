@@ -31,7 +31,7 @@ AUTH = ("plan", "credito_api")
 
 POR_DEFECTO = {
     "juez": {
-        "auth": "plan",
+        "auth": "credito_api",          # D7: crédito mensual de API, nunca los límites del plan
         "modelo": "sonnet",
         "modelo_clasificar": "haiku",
         "tope_mes_usd": 80,

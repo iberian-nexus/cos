@@ -39,15 +39,28 @@ programa todavía no cambia tareas por su cuenta. Así no hay dos escritores del
 - Comprobaciones del Mac: `python3 -m cos.doctor`.
 - La base de datos vive en `~/.aicos/cos.sqlite`, nunca en Drive (D2).
 
-## Cómo paga el juez (corrección a D7, 01/12/2026)
-Leído en el soporte de Anthropic el 01/12/2026:
-- Con la sesión del plan, `claude -p` gasta los límites del plan, los mismos del chat y
-  Cowork. El crédito aparte anunciado para el 15/06 quedó en pausa.
-  https://support.claude.com/en/articles/15036540
-- El plan Max incluye 100 $ al mes de crédito de API. Cubre `claude -p` solo con una
-  clave de una organización de Console enlazada al plan. Agotado, sin créditos comprados
-  ni recarga automática, las llamadas se paran sin cargo.
-  https://support.claude.com/en/articles/17154008
-- `juez.auth` en la configuración elige la vía: `plan` o `credito_api`. Decisión de
-  Benjamin pendiente.
-- `total_cost_usd` es una estimación de Claude Code a precio de API, no una factura.
+## Cómo paga el juez (D7)
+Decidido el 01/12/2026: el juez gasta el crédito mensual de API incluido en el plan Max
+(100 $), nunca los límites semanales. Tope propio de 80 $ y escalera 50/60/75/100 %; al
+100 %, o ante un error de crédito, modo programado con la reserva de las 13:00 hasta el día 1.
+
+Corrección del mismo día: el documento de decisiones daba por hecho que `claude -p` con la
+sesión del plan gastaba ese crédito. No es así (el cambio del 15/06 se pausó). El crédito
+solo cubre `claude -p` con una clave de API de una organización de Console enlazada al plan.
+Por eso `juez.auth = credito_api` y la clave vive en `~/.aicos/clave_credito_api`.
+Fuentes: https://support.claude.com/en/articles/15036540 ·
+https://support.claude.com/en/articles/17154008
+
+Puesta en marcha, una vez y a mano (credenciales: solo Benjamin):
+1. claude.ai con la cuenta del plan Max > Ajustes > Facturación > Créditos de API >
+   Enlazar organización. Mejor una organización nueva, sin créditos comprados ni
+   recarga automática: así, al agotarse, las llamadas se paran sin cargo.
+2. platform.claude.com, en esa organización: crear una clave de API.
+3. En la Terminal, sin que la clave quede en el historial:
+   `read -rs k && printf %s "$k" > ~/.aicos/clave_credito_api && chmod 600 ~/.aicos/clave_credito_api && unset k`
+   (pegar la clave y pulsar Intro; no se ve al pegarla).
+4. `cd ~/cos && ~/.aicos/venv/bin/python -m cos fase1`
+
+`juez.auth = plan` queda solo como vuelta atrás manual en `~/.aicos/cos.local.json`.
+`total_cost_usd` es una estimación de Claude Code a precio de API, no una factura; el saldo
+real está en platform.claude.com/settings/billing.

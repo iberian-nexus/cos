@@ -26,9 +26,12 @@ class Configuracion(unittest.TestCase):
         self.assertEqual([(p["desde"], p["nivel"]) for p in esc],
                          [(0.5, "aviso"), (0.6, "filtro_estricto"), (0.75, "haiku"), (1.0, "programado")])
 
-    def test_sin_ningun_fichero_arranca_con_los_valores_por_defecto(self):
+    def test_sin_ningun_fichero_el_juez_sigue_gastando_el_credito_de_api_no_el_plan(self):
         cfg = config.cargar(fichero="/no/existe", local="/no/existe")
-        self.assertEqual(cfg["juez"]["auth"], "plan")
+        self.assertEqual(cfg["juez"]["auth"], "credito_api")
+
+    def test_el_juez_del_repositorio_gasta_el_credito_de_api_d7(self):
+        self.assertEqual(config.cargar(local="/no/existe")["juez"]["auth"], "credito_api")
 
     def test_el_ajuste_local_del_mac_gana_al_del_repositorio(self):
         local = self._fichero({"juez": {"tope_mes_usd": 40}})

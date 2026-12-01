@@ -12,6 +12,7 @@ import unittest
 from cos import config, db, juez
 
 CFG = config.cargar(fichero="/no/existe", local="/no/existe")
+CFG["juez"]["auth"] = "plan"        # los escenarios de llamada no dependen de la clave
 RESULTADO = {"type": "result", "subtype": "success", "is_error": False, "result": "listo",
              "total_cost_usd": 0.0123, "duration_ms": 900, "num_turns": 1, "session_id": "s1",
              "usage": {"input_tokens": 20, "output_tokens": 3, "cache_read_input_tokens": 0,
@@ -164,6 +165,35 @@ class Llamada(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertIn("unknown option", r["error"])
         self.assertEqual(con.execute("SELECT ok FROM llm_uso").fetchone()[0], 0)
+
+    def test_con_credito_de_api_y_sin_clave_no_se_llama_y_dice_que_falta(self):
+        import copy
+        from unittest import mock
+        cfg = copy.deepcopy(CFG)
+        cfg["juez"]["auth"] = "credito_api"
+        exe, rastro = claude_de_mentira(RESULTADO)
+        with mock.patch.object(juez, "CLAVE_CREDITO", "/no/existe/clave"):
+            r = juez.llamar("hola", "prueba", cfg, ejecutable=exe)
+        self.assertEqual((r["ok"], r["tipo_error"]), (False, "sesion"))
+        self.assertIn("clave_credito_api", r["error"].replace("/no/existe/clave", "clave_credito_api"))
+        self.assertFalse(os.path.exists(rastro))
+
+    def test_con_credito_de_api_la_clave_del_fichero_llega_solo_a_claude(self):
+        import copy
+        from unittest import mock
+        cfg = copy.deepcopy(CFG)
+        cfg["juez"]["auth"] = "credito_api"
+        d = tempfile.mkdtemp()
+        clave = os.path.join(d, "clave_credito_api")
+        with open(clave, "w") as f:
+            f.write("sk-ant-prueba\n")
+        exe, rastro = claude_de_mentira(RESULTADO)
+        with mock.patch.object(juez, "CLAVE_CREDITO", clave):
+            r = juez.llamar("hola", "prueba", cfg, ejecutable=exe)
+        self.assertTrue(r["ok"])
+        with open(rastro) as f:
+            self.assertEqual(json.load(f)["clave"], "sk-ant-prueba")
+        self.assertNotIn("sk-ant-prueba", os.environ.get("ANTHROPIC_API_KEY", ""))
 
     def test_sin_claude_instalado_lo_dice_y_no_revienta(self):
         r = juez.llamar("hola", "prueba", CFG, ejecutable="/no/existe/claude")
