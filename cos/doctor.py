@@ -40,8 +40,6 @@ def comprobar():
     except ImportError:
         r.append(("openpyxl disponible", False,
                   "usa el python del venv: ~/.aicos/venv/bin/python -m cos ..."))
-    r.append(("base de datos creada", os.path.exists(rutas.BASE_DATOS),
-              rutas.BASE_DATOS + " (la crea `python -m cos fase1`)"))
     return r
 
 

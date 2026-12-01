@@ -124,6 +124,12 @@ MIGRACIONES = [
     );
     CREATE INDEX wa_mensajes_chat ON wa_mensajes (chat_id, fecha);
     """ % {"ws": _lista(WS), "estados": _lista(ESTADOS), "prios": _lista(PRIORIDADES)},
+    # 2 — 01/12/2026 (S9, caso Robin): 3 de sus 8 mensajes eran adjuntos y la base solo
+    # decía "sin texto". Se guarda el tipo de mensaje y el título del adjunto.
+    """
+    ALTER TABLE wa_mensajes ADD COLUMN tipo INTEGER;
+    ALTER TABLE wa_mensajes ADD COLUMN adjunto TEXT;
+    """,
 ]
 
 

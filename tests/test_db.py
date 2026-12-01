@@ -118,6 +118,22 @@ class Instalacion(unittest.TestCase):
         self.assertIsNotNone(db.tarea(con, TAREA["id"]))
         con.close()
 
+    def test_una_base_de_la_version_anterior_sube_sin_perder_lo_guardado(self):
+        d = tempfile.mkdtemp()
+        ruta = os.path.join(d, "cos.sqlite")
+        todas = db.MIGRACIONES
+        with mock.patch.object(db, "MIGRACIONES", todas[:1]):
+            con = db.conectar(ruta)
+            db.alta(con, TAREA, actor="b")
+            con.execute("INSERT INTO wa_mensajes (chat_id, jid, pk, fecha, de_benjamin, guardado) "
+                        "VALUES ('c', 'c', 1, '2026-11-30T20:14:02', 0, 'x')")
+            con.close()
+        con = db.conectar(ruta)
+        self.assertEqual(db.version(con), len(todas))
+        self.assertEqual(con.execute("SELECT tipo, adjunto FROM wa_mensajes").fetchone()[:], (None, None))
+        self.assertIsNotNone(db.tarea(con, TAREA["id"]))
+        con.close()
+
     def test_la_copia_nocturna_es_una_base_integra_y_se_conservan_las_ultimas(self):
         d = tempfile.mkdtemp()
         con = db.conectar(os.path.join(d, "cos.sqlite"))

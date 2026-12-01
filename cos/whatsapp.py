@@ -114,10 +114,14 @@ def mensajes(cur, pk_sesion, nombre_chat=""):
     elif "ZPUSHNAME" in cm:
         autor = "COALESCE(m.ZPUSHNAME, '')"
     tipo = "m.ZMESSAGETYPE" if "ZMESSAGETYPE" in cm else "0"
+    titulo = "NULL"
+    if "ZMEDIAITEM" in cm and "ZWAMEDIAITEM" in tablas and "ZTITLE" in _columnas(cur, "ZWAMEDIAITEM"):
+        titulo = "mi.ZTITLE"
+        union += " LEFT JOIN ZWAMEDIAITEM mi ON mi.Z_PK = m.ZMEDIAITEM"
     out = []
-    for pk, yo, f, texto, t, a in cur.execute(
-            "SELECT m.Z_PK, m.ZISFROMME, m.ZMESSAGEDATE, m.ZTEXT, %s, %s FROM ZWAMESSAGE m %s "
-            "WHERE m.ZCHATSESSION = ? ORDER BY m.ZMESSAGEDATE, m.Z_PK" % (tipo, autor, union),
+    for pk, yo, f, texto, t, a, adj in cur.execute(
+            "SELECT m.Z_PK, m.ZISFROMME, m.ZMESSAGEDATE, m.ZTEXT, %s, %s, %s FROM ZWAMESSAGE m %s "
+            "WHERE m.ZCHATSESSION = ? ORDER BY m.ZMESSAGEDATE, m.Z_PK" % (tipo, autor, titulo, union),
             (pk_sesion,)):
         if t == 6:                      # aviso de sistema del grupo, no es un mensaje
             continue
@@ -127,7 +131,8 @@ def mensajes(cur, pk_sesion, nombre_chat=""):
         txt = (texto or "").strip()
         out.append({"pk": pk, "fecha": iso, "de_benjamin": bool(yo),
                     "autor": "Benjamin" if yo else (str(a).split("@")[0] if a else nombre_chat),
-                    "texto": txt or None, "sin_texto": not txt})
+                    "texto": txt or None, "sin_texto": not txt, "tipo": t,
+                    "adjunto": (str(adj).strip() or None) if adj else None})
     return out
 
 
@@ -144,10 +149,14 @@ def guardar(con, chat_id, jid, info, lista):
         for m in lista:
             c = con.execute(
                 "INSERT OR IGNORE INTO wa_mensajes (chat_id, jid, pk, fecha, de_benjamin, autor, texto, "
-                "sin_texto, guardado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "sin_texto, guardado, tipo, adjunto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (chat_id, jid, m["pk"], m["fecha"], 1 if m["de_benjamin"] else 0, m["autor"],
-                 m["texto"], 1 if m["sin_texto"] else 0, ahora))
+                 m["texto"], 1 if m["sin_texto"] else 0, ahora, m.get("tipo"), m.get("adjunto")))
             nuevos += c.rowcount
+            if not c.rowcount:            # ya estaba: se completa lo que faltaba, no se pisa nada
+                con.execute("UPDATE wa_mensajes SET tipo = COALESCE(tipo, ?), adjunto = COALESCE(adjunto, ?) "
+                            "WHERE jid = ? AND pk = ? AND (tipo IS NULL OR (adjunto IS NULL AND ? IS NOT NULL))",
+                            (m.get("tipo"), m.get("adjunto"), jid, m["pk"], m.get("adjunto")))
     return nuevos
 
 
@@ -189,11 +198,56 @@ def conversacion(con, chat_id, previo=20):
     """Toda la conversación desde la última respuesta de Benjamin, y `previo` mensajes
     anteriores de contexto. Las sesiones de la misma persona salen unidas y en orden."""
     filas = [dict(f) for f in con.execute(
-        "SELECT fecha, de_benjamin, autor, texto, sin_texto, jid, pk FROM wa_mensajes "
+        "SELECT fecha, de_benjamin, autor, texto, sin_texto, tipo, adjunto, jid, pk FROM wa_mensajes "
         "WHERE chat_id = ? ORDER BY fecha, n", (chat_id,))]
     ultimo_mio = max([i for i, m in enumerate(filas) if m["de_benjamin"]] or [-1])
     desde = max(0, ultimo_mio - previo + 1) if ultimo_mio >= 0 else 0
     return filas[desde:], sum(1 for m in filas[ultimo_mio + 1:] if not m["de_benjamin"])
+
+
+# ------------------------------------------------------------------ parejas @lid <-> teléfono
+def telefonos_de(carpeta, lids):
+    """{lid: [jid de teléfono]} según la agenda de WhatsApp (ContactsV2.sqlite).
+
+    No depende del nombre del contacto. Tolerante con el esquema: busca la fila por la
+    columna ZLID y toma de ella cualquier valor con forma de identificador de teléfono.
+    Devuelve también las columnas de la tabla, para saber qué había si no encuentra nada.
+    """
+    ruta = os.path.join(carpeta, "ContactsV2.sqlite")
+    out = {"columnas": [], "parejas": {}}
+    if not os.path.exists(ruta):
+        return out
+    tmp, copia = copia_lectura(ruta)
+    try:
+        x = sqlite3.connect("file:%s?mode=ro" % copia, uri=True)
+        cur = x.cursor()
+        if "ZWAADDRESSBOOKCONTACT" not in _tablas(cur):
+            return out
+        cols = _columnas(cur, "ZWAADDRESSBOOKCONTACT")
+        out["columnas"] = cols
+        if "ZLID" not in cols:
+            return out
+        for lid in lids:
+            numero = lid.split("@")[0]
+            hallados = []
+            for fila in cur.execute("SELECT * FROM ZWAADDRESSBOOKCONTACT WHERE ZLID IN (?, ?)",
+                                    (lid, numero)):
+                for col, v in zip(cols, fila):
+                    if not isinstance(v, str) or col in ("ZLID", "ZLIDHASH"):
+                        continue
+                    v = v.strip()
+                    if v.endswith("@s.whatsapp.net"):
+                        hallados.append(v)
+                    elif col in ("ZWHATSAPPID", "ZPHONENUMBER"):
+                        digitos = "".join(ch for ch in v if ch.isdigit())
+                        if len(digitos) >= 8:
+                            hallados.append(digitos + "@s.whatsapp.net")
+            if hallados:
+                out["parejas"][lid] = sorted(set(hallados))
+        x.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return out
 
 
 # ------------------------------------------------------------------ diagnóstico
@@ -267,12 +321,20 @@ def diagnostico(blancos, ruta_db=None, detalle_de=("robin",)):
         if nombre_col:
             todas = cur.execute("SELECT Z_PK, ZCONTACTJID, %s FROM ZWACHATSESSION "
                                 "WHERE ZCONTACTJID IS NOT NULL" % nombre_col).fetchall()
+        agenda = telefonos_de(carpeta, [j for j in blancos if j.endswith("@lid")])
+        out["agenda_columnas"] = agenda["columnas"]
         chats = []
         for jid, info in blancos.items():
             c = {"chat": info["chat"], "ws": info["ws"], "jid_tipo": jid.split("@")[-1],
                  "sesiones": [resumen(pk) for pk in sesiones(cur, jid)], "mismo_nombre": [],
-                 "mensajes_suyos_en_otras_sesiones": []}
+                 "mensajes_suyos_en_otras_sesiones": [], "sesion_del_telefono": []}
             propias = {s["sesion"] for s in c["sesiones"]}
+            c["telefono_en_agenda"] = bool(agenda["parejas"].get(jid))
+            for tel in agenda["parejas"].get(jid, []):       # la pareja que da WhatsApp, sin nombres
+                for pk in sesiones(cur, tel):
+                    r = resumen(pk)
+                    r["jid"] = tel
+                    c["sesion_del_telefono"].append(r)
             if not jid.endswith("@g.us"):
                 clave = _norm(info["chat"])
                 for pk, j2, nom in todas:
@@ -295,7 +357,8 @@ def diagnostico(blancos, ruta_db=None, detalle_de=("robin",)):
                                     {"sesion": pk, "columna": col, "mensajes": n})
             if any(d in _norm(info["chat"]) for d in detalle_de):
                 c["linea_de_tiempo"] = []
-                for pk in sorted(propias | {s["sesion"] for s in c["mismo_nombre"]}):
+                for pk in sorted(propias | {s["sesion"] for s in c["mismo_nombre"]}
+                                 | {s["sesion"] for s in c["sesion_del_telefono"]}):
                     for f, yo, texto, t in cur.execute(
                             "SELECT ZMESSAGEDATE, ZISFROMME, ZTEXT, %s FROM ZWAMESSAGE "
                             "WHERE ZCHATSESSION = ? ORDER BY ZMESSAGEDATE"
@@ -311,6 +374,10 @@ def diagnostico(blancos, ruta_db=None, detalle_de=("robin",)):
             "sin_sesion": [c["chat"] for c in chats if not c["sesiones"]],
             "con_varias_sesiones_del_mismo_jid": [c["chat"] for c in chats if len(c["sesiones"]) > 1],
             "con_otra_sesion_del_mismo_nombre": [c["chat"] for c in chats if c["mismo_nombre"]],
+            "lid_con_telefono_en_agenda": sum(1 for c in chats if c["telefono_en_agenda"]),
+            "con_sesion_aparte_en_el_telefono": [c["chat"] for c in chats if c["sesion_del_telefono"]],
+            "equivalencias_propuestas": {j: sorted({s["jid"] for s in c["sesion_del_telefono"]})
+                                         for j, c in zip(blancos, chats) if c["sesion_del_telefono"]},
             "con_mensajes_en_otras_sesiones": [c["chat"] for c in chats if c["mensajes_suyos_en_otras_sesiones"]],
         }
     finally:

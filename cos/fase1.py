@@ -145,12 +145,17 @@ def resumen(informe):
     for x in c.get("llamadas") or []:
         L.append("  %-20s %s  %.4f $  %s" % (x["prueba"], "OK " if x["ok"] else "!! ",
                                               x["coste_usd"] or 0, x.get("error") or ""))
+    if any(x.get("tipo_error") == "sesion" for x in c.get("llamadas") or []):
+        L.append("  -> La sesión de Claude Code está caducada: `claude auth login`, entra con la "
+                 "cuenta del plan y repite esta orden.")
     w = informe.get("whatsapp") or {}
     if w.get("ok"):
         r = w.get("resumen") or {}
         g = w.get("guardado_en_la_base") or {}
-        L.append("WhatsApp: %s chats en lista, %s con otra sesión del mismo nombre, %s mensajes guardados"
-                 % (r.get("chats_en_lista"), len(r.get("con_otra_sesion_del_mismo_nombre") or []),
+        L.append("WhatsApp: %s chats en lista, %s con sesión aparte (nombre o teléfono), %s mensajes guardados"
+                 % (r.get("chats_en_lista"),
+                    len(set((r.get("con_otra_sesion_del_mismo_nombre") or [])
+                            + (r.get("con_sesion_aparte_en_el_telefono") or []))),
                     g.get("mensajes_guardados")))
     else:
         L.append("WhatsApp: FALLO %s" % (w.get("motivo") or w.get("error")))
