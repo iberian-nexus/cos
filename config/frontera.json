@@ -1,0 +1,13 @@
+{
+ "_nota": "D3 y D6 (01/12/2026). La empresa la decide el origen. Benjamin edita esta lista; nombres exclusivos de una empresa bloquean tarjetas de ClickUp y entregas a destinos compartidos de otra.",
+ "cuentas": {
+  "b.bartsch@ephemerallgroup.com": "EPH", "eph": "EPH",
+  "benjamin@whymalaga.com": "WM", "wm": "WM",
+  "benjamin@iberian-nexus.com": "NEX", "nex": "NEX"
+ },
+ "exclusivos": {
+  "NEX": ["Iberian Nexus", "Chargia", "NetworkCore", "Oriteral", "Mila", "JI Asesores"],
+  "WM": ["WhyMalaga", "Why Malaga", "Galaxia 31", "malaga.leben"]
+ },
+ "destinos_compartidos": ["drive_eph", "clickup", "drive_wm_compartido"]
+}
