@@ -6,6 +6,7 @@
   importar          reimporta tareas e historial del sistema viejo (modo espejo)
   copia             copia de la base a Drive (D2)
   fase1             la comprobación completa de la fase 1
+  whatsapp          guarda los mensajes nuevos y reescribe WS_*/whatsapp_conversaciones.md
 """
 import json
 import sys
@@ -18,6 +19,10 @@ def main(argv):
     if orden == "doctor":
         for nombre, ok, det in doctor.comprobar():
             print("%s %s: %s" % ("OK " if ok else "!! ", nombre, det))
+        return 0
+    if orden == "whatsapp":
+        from cos import whatsapp
+        print(json.dumps(whatsapp.pasada(), ensure_ascii=False, indent=1))
         return 0
     if orden == "fase1":
         from cos import fase1

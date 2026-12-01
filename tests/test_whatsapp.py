@@ -174,6 +174,54 @@ class Sincronizacion(unittest.TestCase):
         self.assertEqual(con.execute("SELECT COUNT(*) FROM wa_mensajes WHERE chat_id = ?", (LID,)).fetchone()[0], 45)
 
 
+class Exportacion(unittest.TestCase):
+    """Caso Robin (01/12): un chat de sesión tiene que poder leer la conversación entera."""
+
+    def _exportar(self, dias=60, minimo=3):
+        from datetime import datetime
+        raiz = Sincronizacion()._raiz_con_lista()
+        for c in ("WS_Ephemerall", "WS_WhyMalaga"):
+            os.makedirs(os.path.join(raiz, c))
+        con = db.conectar(":memory:")
+        whatsapp.sincronizar(con, CFG, raiz, ruta_db=base_whatsapp())
+        con.execute("INSERT INTO wa_chats VALUES ('wm@g.us', 'wm@g.us', 'Chat WM', 'WM', 'grupo')")
+        con.execute("INSERT INTO wa_mensajes (chat_id, jid, pk, fecha, de_benjamin, autor, texto, sin_texto, guardado) "
+                    "VALUES ('wm@g.us', 'wm@g.us', 1, '2025-12-30T10:00:00', 0, 'Laura', 'precio del ático', 0, 'x')")
+        ahora = datetime.fromisoformat(whatsapp.fecha(T0 + 64 * DIA))
+        hechos = whatsapp.exportar(con, raiz, dias=dias, minimo=minimo, ahora=ahora)
+        def leer(c):
+            with open(os.path.join(raiz, c, whatsapp.EXPORT_NOMBRE), encoding="utf-8") as f:
+                return f.read()
+        return hechos, leer("WS_Ephemerall"), leer("WS_WhyMalaga")
+
+    def test_el_mensaje_que_no_es_el_ultimo_tambien_se_puede_leer(self):
+        _, eph, _ = self._exportar()
+        self.assertIn("Te paso el NDA", eph)
+        self.assertIn("¿Tienes ya las ubicaciones?", eph)
+        self.assertIn("Avísame", eph)
+
+    def test_el_adjunto_aparece_con_su_titulo_y_avisando_de_que_no_se_lee(self):
+        _, eph, _ = self._exportar()
+        self.assertIn("[adjunto «NDA_firmado.pdf» tipo 8, el CoS no lo puede leer]", eph)
+
+    def test_cada_empresa_ve_solo_sus_chats(self):
+        hechos, eph, wm = self._exportar()
+        self.assertEqual(hechos, {"EPH": 2, "WM": 1})
+        self.assertNotIn("precio del ático", eph)
+        self.assertIn("precio del ático", wm)
+        self.assertNotIn("Rita Prueba", wm)
+
+    def test_un_chat_viejo_trae_al_menos_sus_ultimos_mensajes(self):
+        _, _, wm = self._exportar(dias=1, minimo=3)
+        self.assertIn("precio del ático", wm)
+
+    def test_sin_la_carpeta_de_la_empresa_no_se_crea_ninguna(self):
+        raiz = tempfile.mkdtemp()
+        con = db.conectar(":memory:")
+        self.assertEqual(whatsapp.exportar(con, raiz), {})
+        self.assertEqual(os.listdir(raiz), [])
+
+
 class Diagnostico(unittest.TestCase):
     def test_el_diagnostico_encuentra_la_otra_sesion_de_la_misma_persona(self):
         d = whatsapp.diagnostico(BLANCOS, ruta_db=base_whatsapp(), detalle_de=("rita",))

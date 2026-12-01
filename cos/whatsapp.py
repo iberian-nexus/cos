@@ -205,6 +205,95 @@ def conversacion(con, chat_id, previo=20):
     return filas[desde:], sum(1 for m in filas[ultimo_mio + 1:] if not m["de_benjamin"])
 
 
+# ------------------------------------------------------------------ exportación para los chats
+# 01/12/2026 (S9): una sesión de chat no pudo sacar el correo que Robin mandó por WhatsApp
+# porque lo único legible en Drive era el veredicto del Scan, que cita solo el último
+# mensaje. Las sesiones (con o sin Mac) no llegan a ~/.aicos: necesitan una copia legible.
+# Un fichero por empresa (S4), en su WS_, sobrescrito en cada pasada, en markdown porque
+# el conector de Drive no lee .json (L68 del inventario).
+EXPORT_NOMBRE = "whatsapp_conversaciones.md"
+EXPORT_DIAS = 60
+EXPORT_MINIMO = 40
+
+
+def _linea(m):
+    hora = m["fecha"][8:10] + "/" + m["fecha"][5:7] + " " + m["fecha"][11:16]
+    if m["texto"]:
+        cuerpo = " ".join(m["texto"].split())
+    else:
+        cuerpo = "[adjunto%s%s, el CoS no lo puede leer]" % (
+            (" «%s»" % m["adjunto"]) if m.get("adjunto") else "",
+            (" tipo %s" % m["tipo"]) if m.get("tipo") is not None else "")
+    return "- %s · %s: %s" % (hora, m["autor"] or "?", cuerpo)
+
+
+def exportar(con, raiz, dias=EXPORT_DIAS, minimo=EXPORT_MINIMO, ahora=None):
+    """Escribe WS_<empresa>/whatsapp_conversaciones.md. Devuelve {empresa: chats}.
+
+    Por chat: todo lo de los últimos `dias` días y, si eso da menos de `minimo`
+    mensajes, los `minimo` últimos. Un chat solo va al fichero de su empresa.
+    """
+    from cos import rutas
+    ahora = ahora or datetime.now()
+    limite = (ahora - timedelta(days=dias)).isoformat(timespec="seconds")
+    chats = con.execute("SELECT DISTINCT chat_id, nombre, ws FROM wa_chats WHERE chat_id = jid").fetchall()
+    por_ws = {}
+    for chat_id, nombre, ws in chats:
+        filas = [dict(f) for f in con.execute(
+            "SELECT fecha, autor, texto, sin_texto, tipo, adjunto FROM wa_mensajes "
+            "WHERE chat_id = ? ORDER BY fecha, n", (chat_id,))]
+        if not filas:
+            continue
+        recientes = [m for m in filas if m["fecha"] >= limite]
+        if len(recientes) < minimo:
+            recientes = filas[-minimo:]
+        por_ws.setdefault(ws, []).append((filas[-1]["fecha"], nombre or chat_id, len(filas), recientes))
+    hechos = {}
+    for ws, carpeta in rutas.WORKSPACES.items():
+        destino = os.path.join(raiz, carpeta)
+        if not os.path.isdir(destino):
+            continue                          # S7: sin carpeta no se inventa una
+        lista = sorted(por_ws.get(ws, []), reverse=True)
+        L = ["# WhatsApp · %s" % ws, "",
+             "Generado %s por el programa cos (~/cos, cos/whatsapp.py) desde la base del CoS. "
+             "Se sobrescribe en cada pasada: no lo edites. Solo chats de WhatsApp_Chats.xlsx con ws = %s. "
+             "Por chat, los últimos %d días (o los %d últimos mensajes si hay menos). "
+             "Lo que es adjunto se nombra, no se lee." % (ahora.strftime("%d/%m/%Y %H:%M"), ws, dias, minimo), ""]
+        for ultimo, nombre, total, mensajes in lista:
+            L += ["## %s" % nombre, "",
+                  "%d mensajes guardados; aquí %d, desde el %s." % (
+                      total, len(mensajes), mensajes[0]["fecha"][:10]), ""]
+            L += [_linea(m) for m in mensajes] + [""]
+        if not lista:
+            L.append("_Sin chats de esta empresa en la base._")
+        ruta = os.path.join(destino, EXPORT_NOMBRE)
+        tmp = ruta + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("\n".join(L) + "\n")
+        os.replace(tmp, ruta)
+        hechos[ws] = len(lista)
+    return hechos
+
+
+def pasada(raiz=None, ruta_base=None, ruta_db=None, cfg=None):
+    """Lo que corre en cada pasada del pipeline: guardar y exportar. Nunca lanza."""
+    from cos import config, db, rutas
+    try:
+        cfg = cfg or config.cargar()
+        raiz = raiz or rutas.DRIVE_AICOS
+        con = db.conectar(ruta_base)
+        try:
+            r = sincronizar(con, cfg, raiz, ruta_db=ruta_db)
+            if r.get("ok"):
+                r["exportados"] = exportar(con, raiz)
+                r["sin_sesion"] = len(r.get("sin_sesion") or [])
+            return r
+        finally:
+            con.close()
+    except Exception as e:
+        return {"ok": False, "motivo": "%s: %s" % (type(e).__name__, e)}
+
+
 # ------------------------------------------------------------------ parejas @lid <-> teléfono
 def telefonos_de(carpeta, lids):
     """{lid: [jid de teléfono]} según la agenda de WhatsApp (ContactsV2.sqlite).
