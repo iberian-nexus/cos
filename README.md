@@ -52,10 +52,13 @@ Fuentes: https://support.claude.com/en/articles/15036540 ·
 https://support.claude.com/en/articles/17154008
 
 Puesta en marcha, una vez y a mano (credenciales: solo Benjamin):
-1. claude.ai con la cuenta del plan Max > Ajustes > Facturación > Créditos de API >
-   Enlazar organización. Mejor una organización nueva, sin créditos comprados ni
-   recarga automática: así, al agotarse, las llamadas se paran sin cargo.
-2. platform.claude.com, en esa organización: crear una clave de API.
+1. Hecho el 01/12: el plan Max está enlazado a "Benjamin's Individual Org". Esa organización
+   tiene saldo comprado (21,69 € el 01/12): agotados los 100 $ del mes, el soporte dice que
+   se sigue gastando ese saldo y solo después se para. Recarga automática: apagada.
+2. platform.claude.com > esa organización: crear un espacio de trabajo "CoS juez" con límite
+   de gasto mensual y crear la clave DENTRO de ese espacio. Revocar la clave vieja que usaba
+   llm.py (~/.aicos/anthropic_key.retirada_20261201): todas las claves de la organización
+   comparten saldo.
 3. En la Terminal, sin que la clave quede en el historial:
    `read -rs k && printf %s "$k" > ~/.aicos/clave_credito_api && chmod 600 ~/.aicos/clave_credito_api && unset k`
    (pegar la clave y pulsar Intro; no se ve al pegarla).
