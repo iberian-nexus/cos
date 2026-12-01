@@ -50,10 +50,10 @@ def base_whatsapp(nombre_tel="Rita Prueba", agenda=False):
     for i, (yo, txt) in enumerate([(0, "Te paso el NDA"), (1, "Perfecto, gracias"),
                                    (0, "¿Tienes ya las ubicaciones?"), (0, None), (0, "Avísame")]):
         pk += 1                               # lo reciente, en la sesión @lid
-        msgs.append((pk, yo, T0 + (60 + i) * DIA, txt, 0 if txt else 8, 2, None, None, LID, None,
+        msgs.append((pk, yo, T0 + (60 + i) * DIA, txt, 0 if txt else 8, 2, None, "CMPR/9UGIABIAZ", LID, None,
                      None if txt else 1))
     pk += 1
-    msgs.append((pk, 0, T0 + 61 * DIA, "hola equipo", 0, 3, 1, None, None, None, None))
+    msgs.append((pk, 0, T0 + 61 * DIA, "hola equipo", 0, 3, 1, "XyZcodificado", None, None, None))
     pk += 1
     msgs.append((pk, 0, T0 + 61 * DIA, None, 6, 3, None, None, None, None, None))    # aviso de sistema
     pk += 1
@@ -106,6 +106,18 @@ class Guardado(unittest.TestCase):
         f = self.con.execute("SELECT adjunto, tipo, texto FROM wa_mensajes WHERE sin_texto = 1").fetchone()
         self.assertEqual((f[0], f[1], f[2]), ("NDA_firmado.pdf", 8, None))
 
+    def test_en_un_chat_de_persona_el_autor_es_el_nombre_del_chat_no_la_cadena_codificada(self):
+        self._guardar([LID])
+        autores = {f[0] for f in self.con.execute("SELECT autor FROM wa_mensajes WHERE de_benjamin = 0")}
+        self.assertEqual(autores, {"Rita Prueba"})
+
+    def test_un_autor_mal_guardado_antes_se_corrige_en_la_siguiente_pasada(self):
+        self._guardar([LID])
+        self.con.execute("UPDATE wa_mensajes SET autor = 'CMPR/9UGIABIAZ'")
+        self._guardar([LID])
+        self.assertEqual({f[0] for f in self.con.execute("SELECT autor FROM wa_mensajes")},
+                         {"Rita Prueba", "Benjamin"})
+
     def test_un_mensaje_guardado_antes_sin_titulo_de_adjunto_se_completa_sin_duplicar(self):
         self._guardar([LID])
         self.con.execute("UPDATE wa_mensajes SET adjunto = NULL, tipo = NULL")
@@ -131,7 +143,7 @@ class Guardado(unittest.TestCase):
 
     def test_los_avisos_de_sistema_del_grupo_no_son_mensajes(self):
         pk = whatsapp.sesiones(self.cur, GRUPO)[0]
-        ms = whatsapp.mensajes(self.cur, pk, "Equipo Prueba")
+        ms = whatsapp.mensajes(self.cur, pk, "Equipo Prueba", es_grupo=True)
         self.assertEqual([(m["autor"], m["texto"]) for m in ms], [("Marta", "hola equipo")])
 
 

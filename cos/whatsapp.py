@@ -96,23 +96,28 @@ def sesiones(cur, jid):
         "SELECT Z_PK FROM ZWACHATSESSION WHERE ZCONTACTJID = ? ORDER BY Z_PK", (jid,))]
 
 
-def mensajes(cur, pk_sesion, nombre_chat=""):
-    """Todos los mensajes de una sesión, del más antiguo al más nuevo. Sin tope."""
+def mensajes(cur, pk_sesion, nombre_chat="", es_grupo=False):
+    """Todos los mensajes de una sesión, del más antiguo al más nuevo. Sin tope.
+
+    Autor: en un chat de persona, el nombre del chat. En un grupo, el nombre del miembro
+    (agenda, nombre de perfil o su número). ZWAMESSAGE.ZPUSHNAME no se usa: en la base
+    real del 01/12 trae una cadena codificada (p. ej. «CMPR/9UG…»), no un nombre.
+    """
     cm = _columnas(cur, "ZWAMESSAGE")
     tablas = _tablas(cur)
     autor = "''"
     union = ""
-    if "ZGROUPMEMBER" in cm and "ZWAGROUPMEMBER" in tablas:
+    if es_grupo and "ZGROUPMEMBER" in cm and "ZWAGROUPMEMBER" in tablas:
         cg = _columnas(cur, "ZWAGROUPMEMBER")
         partes = ["NULLIF(g.%s, '')" % c for c in ("ZCONTACTNAME", "ZFIRSTNAME") if c in cg]
-        if "ZPUSHNAME" in cm:
-            partes.append("NULLIF(m.ZPUSHNAME, '')")
+        union = "LEFT JOIN ZWAGROUPMEMBER g ON g.Z_PK = m.ZGROUPMEMBER"
+        if ("ZWAPROFILEPUSHNAME" in tablas and "ZMEMBERJID" in cg
+                and {"ZJID", "ZPUSHNAME"} <= set(_columnas(cur, "ZWAPROFILEPUSHNAME"))):
+            partes.append("NULLIF(p.ZPUSHNAME, '')")
+            union += " LEFT JOIN ZWAPROFILEPUSHNAME p ON p.ZJID = g.ZMEMBERJID"
         if "ZMEMBERJID" in cg:
             partes.append("g.ZMEMBERJID")
         autor = "COALESCE(%s, '')" % ", ".join(partes) if partes else "''"
-        union = "LEFT JOIN ZWAGROUPMEMBER g ON g.Z_PK = m.ZGROUPMEMBER"
-    elif "ZPUSHNAME" in cm:
-        autor = "COALESCE(m.ZPUSHNAME, '')"
     tipo = "m.ZMESSAGETYPE" if "ZMESSAGETYPE" in cm else "0"
     titulo = "NULL"
     if "ZMEDIAITEM" in cm and "ZWAMEDIAITEM" in tablas and "ZTITLE" in _columnas(cur, "ZWAMEDIAITEM"):
@@ -129,8 +134,13 @@ def mensajes(cur, pk_sesion, nombre_chat=""):
         if iso is None:
             continue
         txt = (texto or "").strip()
-        out.append({"pk": pk, "fecha": iso, "de_benjamin": bool(yo),
-                    "autor": "Benjamin" if yo else (str(a).split("@")[0] if a else nombre_chat),
+        if yo:
+            quien = "Benjamin"
+        elif es_grupo:
+            quien = str(a).split("@")[0] if a else "?"
+        else:
+            quien = nombre_chat
+        out.append({"pk": pk, "fecha": iso, "de_benjamin": bool(yo), "autor": quien,
                     "texto": txt or None, "sin_texto": not txt, "tipo": t,
                     "adjunto": (str(adj).strip() or None) if adj else None})
     return out
@@ -153,10 +163,12 @@ def guardar(con, chat_id, jid, info, lista):
                 (chat_id, jid, m["pk"], m["fecha"], 1 if m["de_benjamin"] else 0, m["autor"],
                  m["texto"], 1 if m["sin_texto"] else 0, ahora, m.get("tipo"), m.get("adjunto")))
             nuevos += c.rowcount
-            if not c.rowcount:            # ya estaba: se completa lo que faltaba, no se pisa nada
-                con.execute("UPDATE wa_mensajes SET tipo = COALESCE(tipo, ?), adjunto = COALESCE(adjunto, ?) "
-                            "WHERE jid = ? AND pk = ? AND (tipo IS NULL OR (adjunto IS NULL AND ? IS NOT NULL))",
-                            (m.get("tipo"), m.get("adjunto"), jid, m["pk"], m.get("adjunto")))
+            if not c.rowcount:            # ya estaba: se completan datos derivados, el texto no se toca
+                con.execute("UPDATE wa_mensajes SET tipo = COALESCE(tipo, ?), adjunto = COALESCE(adjunto, ?), "
+                            "autor = ? WHERE jid = ? AND pk = ? AND (tipo IS NULL OR autor IS NOT ? "
+                            "OR (adjunto IS NULL AND ? IS NOT NULL))",
+                            (m.get("tipo"), m.get("adjunto"), m["autor"], jid, m["pk"], m["autor"],
+                             m.get("adjunto")))
     return nuevos
 
 
@@ -181,7 +193,8 @@ def sincronizar(con, cfg, raiz_drive, ruta_db=None):
                 for pk in sesiones(cur, j):
                     encontrado = True
                     res["sesiones"] += 1
-                    res["mensajes_nuevos"] += guardar(con, jid, j, info, mensajes(cur, pk, info["chat"]))
+                    res["mensajes_nuevos"] += guardar(con, jid, j, info, mensajes(
+                        cur, pk, info["chat"], es_grupo=jid.endswith("@g.us")))
             if encontrado:
                 res["chats"] += 1
             else:
