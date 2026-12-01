@@ -1,0 +1,30 @@
+{
+ "_nota": "Ajustes del programa cos (fase 1, 01/12/2026). Sin secretos: claves y tokens viven en ~/.aicos. Un ajuste solo de este Mac va en ~/.aicos/cos.local.json y gana a este fichero.",
+ "juez": {
+  "_nota": "D7. auth = 'plan' (sesion de Claude Code de Benjamin, gasta los limites del plan) o 'credito_api' (clave de la organizacion de Console enlazada al plan, gasta el credito mensual de API; la clave se lee de ~/.aicos/clave_credito_api y solo se pasa al proceso de claude -p).",
+  "auth": "plan",
+  "modelo": "sonnet",
+  "modelo_clasificar": "haiku",
+  "tope_mes_usd": 80,
+  "escalera": [
+   {"desde": 0.5, "nivel": "aviso"},
+   {"desde": 0.6, "nivel": "filtro_estricto"},
+   {"desde": 0.75, "nivel": "haiku"},
+   {"desde": 1.0, "nivel": "programado"}
+  ],
+  "reserva_diaria": "13:00",
+  "timeout_s": 180
+ },
+ "base": {
+  "_nota": "D2. La base vive en ~/.aicos/cos.sqlite. Copia nocturna a Drive, carpeta D9 'maquina'.",
+  "copia_carpeta": "maquina",
+  "copias_a_conservar": 14
+ },
+ "whatsapp": {
+  "_nota": "S9. equivalencias: sesiones de la misma persona que Benjamin ha confirmado, {jid de la lista blanca: [otros jid]}.",
+  "lista_blanca": "00_Global/WhatsApp_Chats.xlsx",
+  "ws_validos": ["EPH", "WM", "NEX"],
+  "contexto_previo": 20,
+  "equivalencias": {}
+ }
+}

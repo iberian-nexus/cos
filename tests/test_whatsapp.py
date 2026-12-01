@@ -1,0 +1,175 @@
+"""Escenarios de WhatsApp (S9, caso Robin Callegari, 01/12/2026).
+
+Base de WhatsApp de mentira con la forma de la real: una persona con dos sesiones
+(identificador nuevo @lid y teléfono) y un grupo. Los nombres son inventados.
+"""
+import os
+import sqlite3
+import tempfile
+import unittest
+
+from cos import config, db, whatsapp
+
+CFG = config.cargar(fichero="/no/existe", local="/no/existe")
+LID = "111@lid"
+TEL = "34600000001@s.whatsapp.net"
+GRUPO = "999@g.us"
+T0 = 786000000.0          # segundos desde 2001 (finales de 2025)
+DIA = 86400.0
+
+
+def base_whatsapp():
+    d = tempfile.mkdtemp()
+    ruta = os.path.join(d, "ChatStorage.sqlite")
+    c = sqlite3.connect(ruta)
+    c.executescript("""
+        CREATE TABLE ZWACHATSESSION (Z_PK INTEGER PRIMARY KEY, ZCONTACTJID TEXT, ZPARTNERNAME TEXT);
+        CREATE TABLE ZWAGROUPMEMBER (Z_PK INTEGER PRIMARY KEY, ZCONTACTNAME TEXT, ZFIRSTNAME TEXT, ZMEMBERJID TEXT);
+        CREATE TABLE ZWAMESSAGE (Z_PK INTEGER PRIMARY KEY, ZISFROMME INTEGER, ZMESSAGEDATE REAL,
+            ZTEXT TEXT, ZMESSAGETYPE INTEGER, ZCHATSESSION INTEGER, ZGROUPMEMBER INTEGER,
+            ZPUSHNAME TEXT, ZFROMJID TEXT, ZTOJID TEXT);
+    """)
+    c.executemany("INSERT INTO ZWACHATSESSION VALUES (?, ?, ?)", [
+        (1, TEL, "Rita Prueba"), (2, LID, "Rita Prueba"), (3, GRUPO, "Equipo Prueba"),
+        (4, "777@lid", "Otro Contacto")])
+    c.execute("INSERT INTO ZWAGROUPMEMBER VALUES (1, 'Marta', NULL, '555@lid')")
+    msgs = []
+    pk = 0
+    for i in range(40):                       # historia antigua, en la sesión del teléfono
+        pk += 1
+        msgs.append((pk, i % 2, T0 + i * DIA, "viejo %d" % i, 0, 1, None, None, TEL, None))
+    for i, (yo, txt) in enumerate([(0, "Te paso el NDA"), (1, "Perfecto, gracias"),
+                                   (0, "¿Tienes ya las ubicaciones?"), (0, None), (0, "Avísame")]):
+        pk += 1                               # lo reciente, en la sesión @lid
+        msgs.append((pk, yo, T0 + (60 + i) * DIA, txt, 0, 2, None, None, LID, None))
+    pk += 1
+    msgs.append((pk, 0, T0 + 61 * DIA, "hola equipo", 0, 3, 1, None, None, None))
+    pk += 1
+    msgs.append((pk, 0, T0 + 61 * DIA, None, 6, 3, None, None, None, None))    # aviso de sistema
+    pk += 1
+    msgs.append((pk, 0, T0 + 62 * DIA, "privado, no está en la lista", 0, 4, None, None, None, None))
+    c.executemany("INSERT INTO ZWAMESSAGE VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", msgs)
+    c.commit()
+    c.close()
+    return ruta
+
+
+BLANCOS = {LID: {"chat": "Rita Prueba", "ws": "EPH", "tipo": "persona"},
+           GRUPO: {"chat": "Equipo Prueba", "ws": "EPH", "tipo": "grupo"}}
+
+
+class Guardado(unittest.TestCase):
+    def setUp(self):
+        self.wa = base_whatsapp()
+        self.con = db.conectar(":memory:")
+        self.cur = sqlite3.connect(self.wa).cursor()
+
+    def _guardar(self, jids):
+        n = 0
+        for j in jids:
+            for pk in whatsapp.sesiones(self.cur, j):
+                n += whatsapp.guardar(self.con, LID, j, BLANCOS[LID],
+                                      whatsapp.mensajes(self.cur, pk, "Rita Prueba"))
+        return n
+
+    def test_se_guardan_todos_los_mensajes_de_la_sesion_no_los_ultimos_30(self):
+        self.assertEqual(self._guardar([TEL]), 40)
+
+    def test_guardar_dos_veces_no_duplica(self):
+        self._guardar([LID])
+        self.assertEqual(self._guardar([LID]), 0)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM wa_mensajes").fetchone()[0], 5)
+
+    def test_lo_guardado_sigue_ahi_aunque_whatsapp_lo_pierda(self):
+        self._guardar([LID])
+        os.remove(self.wa)
+        conv, _ = whatsapp.conversacion(self.con, LID)
+        self.assertEqual(len(conv), 5)
+
+    def test_un_mensaje_sin_texto_se_guarda_marcado_no_se_inventa_su_contenido(self):
+        self._guardar([LID])
+        f = self.con.execute("SELECT texto, sin_texto FROM wa_mensajes WHERE sin_texto = 1").fetchone()
+        self.assertEqual((f[0], f[1]), (None, 1))
+
+    def test_con_la_equivalencia_confirmada_las_dos_sesiones_salen_unidas_y_en_orden(self):
+        self._guardar([LID, TEL])
+        conv, _ = whatsapp.conversacion(self.con, LID, previo=1000)
+        self.assertEqual(len(conv), 45)
+        self.assertEqual([m["fecha"] for m in conv], sorted(m["fecha"] for m in conv))
+        self.assertEqual(conv[0]["texto"], "viejo 0")
+        self.assertEqual(conv[-1]["texto"], "Avísame")
+
+    def test_el_dossier_lleva_todo_lo_que_llego_desde_la_ultima_respuesta_de_benjamin(self):
+        self._guardar([LID, TEL])
+        conv, pendientes = whatsapp.conversacion(self.con, LID, previo=3)
+        self.assertEqual(pendientes, 3)                       # tres mensajes suyos sin contestar
+        self.assertEqual([m["texto"] for m in conv[-3:]], ["¿Tienes ya las ubicaciones?", None, "Avísame"])
+        self.assertEqual(conv[2]["texto"], "Perfecto, gracias")    # última respuesta de Benjamin
+        self.assertEqual(len(conv), 6)                        # 3 de contexto (incluida la suya) + 3
+
+    def test_los_avisos_de_sistema_del_grupo_no_son_mensajes(self):
+        pk = whatsapp.sesiones(self.cur, GRUPO)[0]
+        ms = whatsapp.mensajes(self.cur, pk, "Equipo Prueba")
+        self.assertEqual([(m["autor"], m["texto"]) for m in ms], [("Marta", "hola equipo")])
+
+
+class Sincronizacion(unittest.TestCase):
+    def _raiz_con_lista(self):
+        from openpyxl import Workbook
+        raiz = tempfile.mkdtemp()
+        os.makedirs(os.path.join(raiz, "00_Global"))
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Chats"
+        ws.append(["chat", "jid", "tipo", "ultimo_mensaje", "msgs_30d", "ws", "incluir", "nota"])
+        ws.append(["Rita Prueba", LID, "persona", None, 3, "EPH", "si", ""])
+        ws.append(["Equipo Prueba", GRUPO, "grupo", None, 1, "EPH", "si", ""])
+        ws.append(["Otro Contacto", "777@lid", "persona", None, 1, "", "no", ""])
+        ws.append(["Sin empresa", "888@lid", "persona", None, 1, "", "si", ""])
+        wb.save(os.path.join(raiz, "00_Global", "WhatsApp_Chats.xlsx"))
+        return raiz
+
+    def test_lo_que_no_esta_en_la_lista_blanca_no_se_lee_nunca(self):
+        con = db.conectar(":memory:")
+        r = whatsapp.sincronizar(con, CFG, self._raiz_con_lista(), ruta_db=base_whatsapp())
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["chats"], 2)
+        textos = [f[0] for f in con.execute("SELECT texto FROM wa_mensajes")]
+        self.assertNotIn("privado, no está en la lista", textos)
+        self.assertEqual({f[0] for f in con.execute("SELECT DISTINCT jid FROM wa_mensajes")}, {LID, GRUPO})
+
+    def test_sin_equivalencia_confirmada_no_se_une_por_parecido_de_nombre(self):
+        con = db.conectar(":memory:")
+        whatsapp.sincronizar(con, CFG, self._raiz_con_lista(), ruta_db=base_whatsapp())
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM wa_mensajes WHERE chat_id = ?", (LID,)).fetchone()[0], 5)
+
+    def test_con_la_equivalencia_en_la_configuracion_entra_la_historia_del_telefono(self):
+        import copy
+        cfg = copy.deepcopy(CFG)
+        cfg["whatsapp"]["equivalencias"] = {LID: [TEL]}
+        con = db.conectar(":memory:")
+        whatsapp.sincronizar(con, cfg, self._raiz_con_lista(), ruta_db=base_whatsapp())
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM wa_mensajes WHERE chat_id = ?", (LID,)).fetchone()[0], 45)
+
+
+class Diagnostico(unittest.TestCase):
+    def test_el_diagnostico_encuentra_la_otra_sesion_de_la_misma_persona(self):
+        d = whatsapp.diagnostico(BLANCOS, ruta_db=base_whatsapp(), detalle_de=("rita",))
+        self.assertTrue(d["ok"])
+        rita = [c for c in d["chats"] if c["chat"] == "Rita Prueba"][0]
+        self.assertEqual(rita["sesiones"][0]["mensajes"], 5)
+        self.assertEqual([(s["jid_tipo"], s["mensajes"]) for s in rita["mismo_nombre"]],
+                         [("s.whatsapp.net", 40)])
+        self.assertEqual(d["resumen"]["con_otra_sesion_del_mismo_nombre"], ["Rita Prueba"])
+
+    def test_el_diagnostico_no_lleva_el_texto_de_ningun_mensaje(self):
+        import json
+        d = whatsapp.diagnostico(BLANCOS, ruta_db=base_whatsapp(), detalle_de=("rita",))
+        volcado = json.dumps(d, ensure_ascii=False)
+        for texto in ("Te paso el NDA", "viejo 3", "privado", "hola equipo"):
+            self.assertNotIn(texto, volcado)
+        self.assertNotIn("Otro Contacto", volcado)            # ni nombres de chats fuera de la lista
+
+
+if __name__ == "__main__":
+    unittest.main()

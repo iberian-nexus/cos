@@ -11,10 +11,30 @@ https://claude.ai/artifact/T8Zu8tB8vAwrQLu1yqVhRn · tarea COS-20261201-S8.
 - `cos/reglas/caducidad.py`: qué se borra y qué no (D4).
 - `config/frontera.json`: cuentas y nombres exclusivos por empresa. Lo edita Benjamin.
 - `cos/doctor.py`: comprobaciones de la instalación.
+- `cos/config.py` y `config/cos.json`: ajustes del programa (juez, tope, escalera, copia,
+  WhatsApp). Lo de un solo Mac va en `~/.aicos/cos.local.json`. Sin secretos.
+- `cos/db.py`: la base (D2). Tareas, historial de cada cambio con su prueba, uso del modelo,
+  mensajes de WhatsApp. El historial solo crece. Copia nocturna con control de integridad.
+- `cos/importar.py`: espejo del sistema viejo. Lee master_todo.json y los deltas aplicados;
+  nunca escribe en ellos. Reimportar da lo mismo.
+- `cos/juez.py`: la única llamada al modelo, `claude -p` (D7). Apunta coste y tokens, aplica
+  el tope mensual y la escalera, y trata un error de crédito como tope.
+- `cos/whatsapp.py`: guarda cada mensaje de los chats de la lista blanca y une las sesiones
+  que Benjamin confirma como la misma persona (S9).
+- `cos/fase1.py`: la comprobación de la fase 1 en el Mac. Deja `datos/fase1_informe.json`.
+
+## Órdenes
+Con el python del venv, que es el que tiene openpyxl y permiso para leer WhatsApp:
+`~/.aicos/venv/bin/python -m cos doctor | estado | tarea <id> | importar | copia | fase1`
+
+## Estado de la base: ESPEJO
+Hasta el relevo de la fase 3 manda master_todo.json. La base se rellena importando y el
+programa todavía no cambia tareas por su cuenta. Así no hay dos escritores del mismo dato.
 
 ## Reglas de trabajo
 - Todo cambio entra con las pruebas en verde (D5). Las pruebas de las reglas de seguridad
   (`tests/test_frontera.py`) solo cambian con el OK de Benjamin.
-- Pruebas: `python3 -m unittest discover -s tests` desde esta carpeta.
+- Pruebas: `python3 -m unittest discover -s tests` desde esta carpeta. Ninguna llama al modelo
+  ni toca la base de verdad.
 - Comprobaciones del Mac: `python3 -m cos.doctor`.
 - La base de datos vive en `~/.aicos/cos.sqlite`, nunca en Drive (D2).
