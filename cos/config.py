@@ -51,6 +51,18 @@ POR_DEFECTO = {
         "contexto_previo": 20,
         "equivalencias": {},
     },
+    # Archivo de correo (02/12/2026): las tres cuentas, un año, en ~/.aicos/correo.sqlite.
+    "correo": {
+        "dias": 365,
+        "excluir": "-in:spam -in:trash -in:draft -category:promotions -category:social",
+        "lote_dia": 100,          # correos bajados por cuenta en cada pasada completa
+        "lote_noche": 400,        # idem entre noche_desde y noche_hasta
+        "noche_desde": "00:00",
+        "noche_hasta": "07:00",
+        "paginas_por_pasada": 20, # listado inicial: páginas de 500 ids por cuenta y pasada
+        "pausa_s": 0.2,           # entre descargas: el tope de Gmail es por minuto (L86)
+        "max_cuerpo": 20000,
+    },
 }
 
 
@@ -120,6 +132,10 @@ def validar(cfg):
     eq = w.get("equivalencias")
     if not isinstance(eq, dict) or any(not isinstance(v, list) for v in eq.values()):
         e.append("whatsapp.equivalencias tiene que ser {jid: [jid, ...]}")
+    c = cfg.get("correo") or {}
+    for k in ("dias", "lote_dia", "lote_noche", "paginas_por_pasada", "max_cuerpo"):
+        if not isinstance(c.get(k), int) or isinstance(c.get(k), bool) or c.get(k) < 1:
+            e.append("correo.%s tiene que ser un entero de 1 o más" % k)
     return e
 
 
