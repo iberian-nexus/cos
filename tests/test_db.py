@@ -142,6 +142,9 @@ class Instalacion(unittest.TestCase):
         for dia in ("20261201", "20261202", "20261203"):
             ruta = db.copia(con, destino, conservar=2, hoy=dia)
         self.assertEqual(sorted(os.listdir(destino)), ["cos_20261202.sqlite", "cos_20261203.sqlite"])
+        c = db.conectar(ruta, solo_lectura=True)
+        self.assertEqual(c.execute("PRAGMA journal_mode").fetchone()[0], "delete")
+        c.close()
         copia = db.conectar(ruta, solo_lectura=True)
         self.assertEqual(db.tarea(copia, TAREA["id"])["titulo"], TAREA["titulo"])
         copia.close()

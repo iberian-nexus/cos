@@ -408,9 +408,15 @@ def copia(con, carpeta, conservar=14, hoy=None):
     dst = sqlite3.connect(tmp)
     try:
         con.backup(dst)
+        # La copia hereda el modo WAL del original. Una copia en Drive tiene que ser un
+        # solo fichero: sin esto quedaban -wal y -shm sueltos al lado (02/12/2026).
+        dst.execute("PRAGMA journal_mode = DELETE")
         ok = dst.execute("PRAGMA integrity_check").fetchone()[0]
     finally:
         dst.close()
+    for suf in ("-wal", "-shm"):
+        if os.path.exists(tmp + suf):
+            os.remove(tmp + suf)
     if ok != "ok":
         os.remove(tmp)
         raise ErrorDeDatos("la copia no pasa el control de integridad: %s" % ok)
