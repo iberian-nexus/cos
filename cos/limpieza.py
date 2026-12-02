@@ -1,0 +1,109 @@
+"""Limpieza en SOMBRA (D4, S3 nueva). Construido el 02/12/2026.
+
+Recorre las carpetas de la maquina, clasifica cada fichero con cos.reglas.caducidad y deja
+un informe de lo que se BORRARIA o ARCHIVARIA. No borra ni mueve nada. Con el OK de
+Benjamin sobre el informe se activa la ejecucion (fase posterior).
+
+Los audios de reuniones solo se borrarian con una transcripcion que haya pasado el control
+de calidad (L57). Ese control aun no existe como dato: hasta entonces cuentan como
+'mantener' y salen aparte como candidatos.
+"""
+import json, os
+from datetime import datetime
+from cos.reglas import caducidad
+
+# (carpeta relativa a AI-CoS, tipo de caducidad, recursivo)
+CARPETAS = (
+    ("00_Global/_traidos", "traido", False),
+    ("00_Global/todo_deltas/applied", "cola_procesada", False),
+    ("00_Global/clickup_jobs/applied", "cola_procesada", False),
+    ("scripts/jobs/done", "cola_procesada", False),
+    ("00_Global/deliver_queue/done", "cola_procesada", False),
+)
+INFORMES = ("_Medico_Parte", "_COS_Auditoria_Sistema_")
+AUDIO = ("00_Global/reuniones/procesado", (".m4a", ".mp3", ".wav", ".webm"))
+
+
+def _ficheros(base, recursivo):
+    if not os.path.isdir(base):
+        return
+    if recursivo:
+        for r, _, fs in os.walk(base):
+            for f in fs:
+                yield os.path.join(r, f)
+    else:
+        for f in os.listdir(base):
+            p = os.path.join(base, f)
+            if os.path.isfile(p):
+                yield p
+
+
+def inventario(raiz, ahora=None):
+    ahora = ahora or datetime.now()
+    filas = []
+
+    def edad(p):
+        return (ahora - datetime.fromtimestamp(os.path.getmtime(p))).days
+
+    for rel, tipo, rec in CARPETAS:
+        for p in _ficheros(os.path.join(raiz, rel), rec):
+            if os.path.basename(p).startswith("."):
+                continue
+            filas.append((p, tipo, edad(p)))
+    for r, ds, fs in os.walk(raiz):
+        ds[:] = [d for d in ds if d not in ("9_Archivo", ".git", "node_modules")]
+        for f in fs:
+            p = os.path.join(r, f)
+            if ".bak" in f:
+                filas.append((p, "bak", edad(p)))
+            elif any(x in f for x in INFORMES) and "/archiv" not in p:
+                filas.append((p, "informe_sistema", edad(p)))
+    candidatos_audio = []
+    for p in _ficheros(os.path.join(raiz, AUDIO[0]), False):
+        if p.lower().endswith(AUDIO[1]):
+            e = edad(p)
+            filas.append((p, "audio_reunion", e))
+            if e >= caducidad.AUDIO_DIAS:
+                candidatos_audio.append(p)
+    res = {"borrar": [], "archivar": [], "mantener": 0}
+    bytes_borrar = 0
+    for p, tipo, e in filas:
+        a = caducidad.accion(tipo, e, transcripcion_valida=False)
+        if a == "mantener":
+            res["mantener"] += 1
+            continue
+        res[a].append({"ruta": os.path.relpath(p, raiz), "tipo": tipo, "edad_dias": e})
+        if a == "borrar":
+            bytes_borrar += os.path.getsize(p)
+    res["mb_borrar"] = round(bytes_borrar / 1e6, 1)
+    res["audios_candidatos_sin_control"] = [os.path.relpath(p, raiz) for p in candidatos_audio]
+    return res
+
+
+def pasada(raiz, carpeta_salida, ahora=None):
+    ahora = ahora or datetime.now()
+    r = inventario(raiz, ahora)
+    r["generado"] = ahora.isoformat(timespec="seconds")
+    r["modo"] = "sombra"
+    por_tipo = {}
+    for x in r["borrar"]:
+        por_tipo[x["tipo"]] = por_tipo.get(x["tipo"], 0) + 1
+    md = ["# Limpieza en sombra (D4)", "",
+          "Generado %s. Solo informe: no se ha borrado ni movido nada." % r["generado"], "",
+          "| Acción | Ficheros |", "|---|---|"]
+    for t, n in sorted(por_tipo.items()):
+        md.append("| Borraría (%s) | %d |" % (t, n))
+    md.append("| Archivaría (informes de más de %d días) | %d |" % (caducidad.INFORMES_A_ARCHIVO, len(r["archivar"])))
+    md.append("| Mantiene | %d |" % r["mantener"])
+    md += ["", "Espacio que se liberaría: %s MB." % r["mb_borrar"],
+           "Audios de más de %d días que esperan el control de calidad de su transcripción: %d."
+           % (caducidad.AUDIO_DIAS, len(r["audios_candidatos_sin_control"]))]
+    os.makedirs(carpeta_salida, exist_ok=True)
+    for nombre, txt in (("limpieza_sombra.json", json.dumps(r, ensure_ascii=False, indent=1)),
+                        ("limpieza_sombra.md", "\n".join(md) + "\n")):
+        tmp = os.path.join(carpeta_salida, nombre + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(txt)
+        os.replace(tmp, os.path.join(carpeta_salida, nombre))
+    return {"ok": True, "modo": "sombra", "borraria": len(r["borrar"]),
+            "archivaria": len(r["archivar"]), "mb": r["mb_borrar"]}
