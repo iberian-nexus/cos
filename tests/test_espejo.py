@@ -88,6 +88,15 @@ class Espejo(unittest.TestCase):
         r = e.comparar([tarjeta("c1", "SODEXO", "contacted", "custom")], [])
         self.assertEqual(r["crear"], [])
 
+    def test_aparcada_y_stand_by_no_cambia(self):
+        r = e.comparar([tarjeta("c1", "x", "stand by", "done")], [tarea("EPH-1", "c1", "postponed")])
+        self.assertEqual(r["cambiar_estado"], [])
+
+    def test_pasos_del_mismo_proyecto_no_son_duplicados(self):
+        a = tarjeta("c1", "Iberdrola bp pulse · Go / no-go de inversión ubicación 1")
+        b = tarjeta("c2", "Iberdrola bp pulse · Firma del contrato ubicación 1 (vía su sistema de firma)")
+        self.assertEqual(e.comparar([a, b], [])["posibles_duplicados_en_clickup"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

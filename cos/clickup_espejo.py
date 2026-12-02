@@ -88,6 +88,8 @@ def comparar(tarjetas, tareas, ignoradas=()):
             r["cerrar_en_cos"].append({"tarea": t["id"], "tarjeta": cid, "titulo": t.get("titulo")})
             continue
         nuevo = estado_cos_desde(c)
+        if nuevo == "waiting" and t.get("estado") in ("postponed", "later"):
+            nuevo = None        # aparcada en el CoS y en stand by en ClickUp: es lo mismo
         if abierta and nuevo and nuevo != t.get("estado"):
             r["cambiar_estado"].append({"tarea": t["id"], "de": t.get("estado"), "a": nuevo,
                                         "tarjeta": cid})
@@ -104,10 +106,16 @@ def comparar(tarjetas, tareas, ignoradas=()):
                                                    "titulo": t.get("titulo")})
     abiertas_cu = [c for c in tarjetas if not cerrada_en_clickup(c) and not es_cuenta(c)
                    and not RE_EXPEDIENTE.match(c.get("name") or "")]
+    def _sin_proyecto(x, y):
+        # "Iberdrola bp pulse · Go/no-go" y "Iberdrola bp pulse · Firma": mismo proyecto,
+        # pasos distintos. Se compara lo que va detras del prefijo comun.
+        pa, pb = str(x.get("name") or ""), str(y.get("name") or "")
+        if " · " in pa and " · " in pb and pa.split(" · ")[0] == pb.split(" · ")[0]:
+            return _n(pa.split(" · ", 1)[1]), _n(pb.split(" · ", 1)[1])
+        return _n(pa), _n(pb)
     for i, a in enumerate(abiertas_cu):
-        A = _n(a.get("name"))
         for b in abiertas_cu[i + 1:]:
-            B = _n(b.get("name"))
+            A, B = _sin_proyecto(a, b)
             if A and B and len(A & B) / min(len(A), len(B)) >= 0.7:
                 r["posibles_duplicados_en_clickup"].append(
                     {"a": str(a.get("id")), "b": str(b.get("id")),
