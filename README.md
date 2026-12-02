@@ -27,7 +27,18 @@ https://claude.ai/artifact/T8Zu8tB8vAwrQLu1yqVhRn · tarea COS-20261201-S8.
 Con el python del venv, que es el que tiene openpyxl y permiso para leer WhatsApp:
 `~/.aicos/venv/bin/python -m cos doctor | estado | tarea <id> | importar | copia | fase1`
 
-## Estado de la base: ESPEJO
+## El núcleo y el relevo (fase 3, viernes 04/12/2026)
+- `cos/nucleo.py`: aplica los deltas de todo_deltas/ en la base (validación de
+  compact_deltas importada tal cual), recalcula el scoring y exporta master_todo.json.
+  Absorbe lo que escriban directamente las cuatro etapas viejas que aún lo hacen.
+- Ensayo del 02/12 con datos reales: 1.404 deltas, 0 diferencias con compact_deltas en
+  623 tareas; una segunda pasada sin cambios no toca nada.
+- El pipeline elige solo: con la base en modo registro aplica el núcleo; si no,
+  compact_deltas. Relevo: `~/.aicos/venv/bin/python -m cos relevo`.
+  Vuelta atrás: `~/.aicos/venv/bin/python -m cos volver`.
+- Copia diaria de la base en 4_Maquina/copia_base (14 días).
+
+## Estado de la base: ESPEJO hasta el relevo
 Hasta el relevo de la fase 3 manda master_todo.json. La base se rellena importando y el
 programa todavía no cambia tareas por su cuenta. Así no hay dos escritores del mismo dato.
 

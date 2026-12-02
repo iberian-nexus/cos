@@ -7,6 +7,9 @@
   copia             copia de la base a Drive (D2)
   fase1             la comprobación completa de la fase 1
   whatsapp          guarda los mensajes nuevos y reescribe WS_*/whatsapp_conversaciones.md
+  relevo            la base pasa a mandar sobre las tareas (última importación y comprobación)
+  volver            vuelta atrás: la base deja de mandar y vuelve compact_deltas
+  nucleo            una pasada del núcleo a mano (solo con la base mandando)
 """
 import json
 import sys
@@ -27,6 +30,18 @@ def main(argv):
     if orden == "fase1":
         from cos import fase1
         return fase1.main()
+    if orden in ("relevo", "volver", "nucleo"):
+        from cos import nucleo
+        if orden == "nucleo":
+            print(json.dumps(nucleo.pasada(), ensure_ascii=False, indent=1, default=str))
+            return 0
+        con = db.conectar()
+        try:
+            r = nucleo.relevo(con, rutas.DRIVE_AICOS) if orden == "relevo" else nucleo.volver(con)
+        finally:
+            con.close()
+        print(json.dumps(r, ensure_ascii=False, indent=1, default=str))
+        return 0 if r.get("ok") else 1
     if orden not in ("estado", "tarea", "importar", "copia"):
         print(__doc__)
         return 1

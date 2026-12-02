@@ -22,6 +22,9 @@ COLUMNAS = ("id", "ws", "ws_sin_confirmar", "titulo", "estado", "prioridad", "sc
             "deadline", "duracion_min", "siguiente_accion", "origen", "clickup_id",
             "creada", "actualizada", "archivada_en")
 _SOLO_SISTEMA = ("id", "extra")
+# Campos que se recalculan solos a partir de otros (scoring, comentario_estado). Cambian
+# sin línea de historial: no son decisiones de nadie y se pueden volver a calcular.
+DERIVADOS = ("score", "factores", "comentario_estado")
 
 
 def _lista(valores):
@@ -270,6 +273,11 @@ def tarea(con, tid):
     return _fila_a_tarea(f) if f else None
 
 
+def todas(con):
+    """Todas las tareas, en el orden en que entraron en la base."""
+    return [_fila_a_tarea(f) for f in con.execute("SELECT * FROM tareas ORDER BY rowid")]
+
+
 def abiertas(con, ws=None):
     sql = "SELECT * FROM tareas WHERE estado IN (%s)" % _lista(ESTADOS_ABIERTOS)
     args = ()
@@ -291,8 +299,12 @@ def _apuntar(con, tid, ts, op, campo, antes, despues, actor, prueba, lote):
                 (tid, ts, op, campo, _texto(antes), _texto(despues), actor, prueba, lote))
 
 
-def alta(con, datos, actor, prueba=None, lote=None, ts=None):
-    """Crea una tarea y su línea de historial. Devuelve el id."""
+def alta(con, datos, actor, prueba=None, lote=None, ts=None, completar=True):
+    """Crea una tarea y su línea de historial. Devuelve el id.
+
+    completar=False (el núcleo aplicando deltas del sistema viejo): no inventa fechas de
+    creación ni de actualización; solo pone estado 'next' si falta, porque la base lo exige.
+    """
     if not actor:
         raise ErrorDeDatos("un alta necesita actor")
     cols, extra = _partir(datos)
@@ -301,8 +313,9 @@ def alta(con, datos, actor, prueba=None, lote=None, ts=None):
             raise ErrorDeDatos("alta sin '%s'" % k)
     ts = ts or ahora()
     cols.setdefault("estado", "next")
-    cols.setdefault("creada", ts[:10])
-    cols.setdefault("actualizada", ts[:10])
+    if completar:
+        cols.setdefault("creada", ts[:10])
+        cols.setdefault("actualizada", ts[:10])
     campos = list(cols) + ["extra"]
     valores = [cols[k] for k in cols] + [json.dumps(extra, ensure_ascii=False, sort_keys=True)]
     try:
@@ -315,10 +328,12 @@ def alta(con, datos, actor, prueba=None, lote=None, ts=None):
     return cols["id"]
 
 
-def cambiar(con, tid, cambios, actor, prueba=None, lote=None, ts=None):
+def cambiar(con, tid, cambios, actor, prueba=None, lote=None, ts=None, sellar=True):
     """Cambia campos de una tarea. Una línea de historial por campo que cambia de verdad.
 
     Devuelve la lista de campos cambiados. Un valor igual al que hay no es un cambio.
+    Los DERIVADOS cambian sin historial. sellar=True pone 'actualizada' = hoy si algo
+    cambió; el núcleo pasa False para hacer exactamente lo que diga el delta.
     """
     if not actor:
         raise ErrorDeDatos("un cambio necesita actor")
@@ -339,12 +354,14 @@ def cambiar(con, tid, cambios, actor, prueba=None, lote=None, ts=None):
                     antes = int(antes)
                 if antes != v:
                     con.execute("UPDATE tareas SET %s = ? WHERE id = ?" % k, (v, tid))
-                    _apuntar(con, tid, ts, "cambio", k, antes, v, actor, prueba, lote)
+                    if k not in DERIVADOS:
+                        _apuntar(con, tid, ts, "cambio", k, antes, v, actor, prueba, lote)
                     cambiados.append(k)
             toca_extra = False
             for k, v in extra_nuevo.items():
                 if extra.get(k) != v:
-                    _apuntar(con, tid, ts, "cambio", k, extra.get(k), v, actor, prueba, lote)
+                    if k not in DERIVADOS:
+                        _apuntar(con, tid, ts, "cambio", k, extra.get(k), v, actor, prueba, lote)
                     if v is None:
                         extra.pop(k, None)
                     else:
@@ -354,7 +371,7 @@ def cambiar(con, tid, cambios, actor, prueba=None, lote=None, ts=None):
             if toca_extra:
                 con.execute("UPDATE tareas SET extra = ? WHERE id = ?",
                             (json.dumps(extra, ensure_ascii=False, sort_keys=True), tid))
-            if cambiados and "actualizada" not in cols:
+            if sellar and cambiados and "actualizada" not in cols:
                 con.execute("UPDATE tareas SET actualizada = ? WHERE id = ?", (ts[:10], tid))
     except sqlite3.IntegrityError as e:
         raise ErrorDeDatos("cambio de %s rechazado: %s" % (tid, e))
