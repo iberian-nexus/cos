@@ -14,10 +14,16 @@ Reglas que ya estan decididas y que el espejo respeta:
 import json, os, re, unicodedata
 from datetime import datetime, timedelta
 
-RE_EXPEDIENTE = re.compile(r"^\s*[OP]\d{5}\b")
+RE_EXPEDIENTE = re.compile(r"^\s*[OP]\d{5}(?!\d)")    # O26031_A3_... tambien (el _ no corta \b)
+# Estados de embudo comercial: la tarjeta es una cuenta, no una tarea (23/09/2026)
+EMBUDO = ("contacted", "development", "new lead", "qualified", "lead")
+# 03/12/2026: en la lista INBOX ACCIONES de Xavi "stand by" es de tipo done, pero significa
+# en espera. El primer informe en sombra habria cerrado 27 tareas vivas por esto.
+ESPERA = ("stand by", "on hold", "en espera", "waiting")
 CERRADOS_COS = ("done", "cancelled", "archived")
 # estado de ClickUp (en minusculas) -> estado del CoS
 MAPA = {"in progress": "in_progress", "en progreso": "in_progress", "en curso": "in_progress",
+        "stand by": "waiting",
         "on hold": "waiting", "en espera": "waiting", "waiting": "waiting", "stand by": "waiting"}
 
 
@@ -29,7 +35,13 @@ def _n(s):
 
 def cerrada_en_clickup(tarjeta):
     st = tarjeta.get("status") or {}
+    if str(st.get("status") or "").lower() in ESPERA:
+        return False
     return str(st.get("type") or "").lower() in ("closed", "done")
+
+
+def es_cuenta(tarjeta):
+    return str((tarjeta.get("status") or {}).get("status") or "").lower() in EMBUDO
 
 
 def estado_cos_desde(tarjeta):
@@ -57,7 +69,7 @@ def comparar(tarjetas, tareas, ignoradas=()):
     for c in tarjetas:
         cid = str(c.get("id")); vistas.add(cid)
         nombre = c.get("name") or ""
-        if RE_EXPEDIENTE.match(nombre):
+        if RE_EXPEDIENTE.match(nombre) or es_cuenta(c):
             r["expedientes"].append({"tarjeta": cid, "nombre": nombre}); continue
         ts = por_tarjeta.get(cid, [])
         if len(ts) > 1:
@@ -90,7 +102,7 @@ def comparar(tarjetas, tareas, ignoradas=()):
         elif cid not in vistas:
             r["tarea_sin_tarjeta_visible"].append({"tarea": t["id"], "tarjeta": cid,
                                                    "titulo": t.get("titulo")})
-    abiertas_cu = [c for c in tarjetas if not cerrada_en_clickup(c)
+    abiertas_cu = [c for c in tarjetas if not cerrada_en_clickup(c) and not es_cuenta(c)
                    and not RE_EXPEDIENTE.match(c.get("name") or "")]
     for i, a in enumerate(abiertas_cu):
         A = _n(a.get("name"))
@@ -115,7 +127,7 @@ def _resumen_md(r, generado, n_tarjetas):
                    ("eph_sin_tarjeta", "Tarea EPH sin tarjeta"),
                    ("tarjeta_en_varias_tareas", "Una tarjeta enlazada a varias tareas"),
                    ("posibles_duplicados_en_clickup", "Posibles tarjetas duplicadas en ClickUp"),
-                   ("expedientes", "Expedientes O/P (no son tareas, no se tocan)"),
+                   ("expedientes", "Expedientes O/P y cuentas del embudo (no son tareas, no se tocan)"),
                    ("ignoradas", "Tarjetas ya decididas como no tarea")):
         L.append("| %s | %d |" % (txt, len(r[k])))
     L.append("| Sin cambios | %d |" % r["sin_cambios"])

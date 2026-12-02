@@ -74,6 +74,20 @@ class Espejo(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(out)), ["espejo_clickup_sombra.json", "espejo_clickup_sombra.md"])
         self.assertTrue(all("9015492016" in c for c in calls))   # solo el workspace de EPH
 
+    def test_stand_by_de_tipo_done_no_cierra(self):
+        # caso real del 03/12: 27 tareas vivas con su tarjeta en "stand by" (tipo done)
+        r = e.comparar([tarjeta("c1", "x", "stand by", "done")], [tarea("EPH-1", "c1", "waiting")])
+        self.assertEqual(r["cerrar_en_cos"], [])
+        self.assertEqual(r["sin_cambios"], 1)
+
+    def test_expediente_con_guion_bajo(self):
+        r = e.comparar([tarjeta("c1", "O26031_A3_EE_ES_ENDESA_ALBACETE", "en progreso", "custom")], [])
+        self.assertEqual(r["crear"], [])
+
+    def test_cuenta_del_embudo_no_es_tarea(self):
+        r = e.comparar([tarjeta("c1", "SODEXO", "contacted", "custom")], [])
+        self.assertEqual(r["crear"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
