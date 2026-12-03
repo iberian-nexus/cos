@@ -239,7 +239,7 @@ def ingerir():
     hist = _leer_hist()
     hcampos = hist.get("_campos") or {}
     propios = _propios()
-    aplicados, rechazados, parciales = [], [], []
+    aplicados, rechazados, parciales, whatsapps = [], [], [], []
     for fn in ficheros:
         ruta = os.path.join(REMOTOS, fn)
         try:
@@ -259,6 +259,15 @@ def ingerir():
                 raise ValueError("forma no reconocida (%s); se espera {\"ops\": [...]}" % type(entrada).__name__)
         except Exception as e:
             _apartar(ruta, RECHAZ, "JSON ilegible: %s" % e); rechazados.append(fn); continue
+        # 03/12/2026: WhatsApp dictado (voz o chat) -> pestaña WhatsApp del Tablero. No es una tarea.
+        if str(entrada.get("tipo") or "").lower() == "whatsapp":
+            try:
+                import whatsapp_triage as _wt
+                _wt.anadir_manual(entrada, fn.replace(".json", ""))
+                _apartar(ruta, PROCESADOS); whatsapps.append(fn)
+            except Exception as e:
+                _apartar(ruta, RECHAZ, "WhatsApp dictado no valido: %s" % e); rechazados.append(fn)
+            continue
         tasks = sd._master()
         huellas = dict(entrada.get("huellas") or {})
         # 10/10/2026: las sesiones de voz ponen la huella DENTRO de cada op ("huella": ...).
@@ -370,7 +379,7 @@ def ingerir():
         sd.log_md(nombre + " (remoto: %s)" % fn, entrada.get("resumen"), ops, False)
         _apartar(ruta, PROCESADOS)
         aplicados.append(fn)
-    det = "remotos: %d a todo_deltas, %d rechazados" % (len(aplicados), len(rechazados))
+    det = "remotos: %d a todo_deltas, %d WhatsApp al Tablero, %d rechazados" % (len(aplicados), len(whatsapps), len(rechazados))
     if parciales:
         det += ", %d con campos no aplicados (%s)" % (len(parciales), ", ".join(parciales))
     if rechazados or parciales:

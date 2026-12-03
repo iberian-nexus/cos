@@ -472,6 +472,9 @@ REGLAS_GALAXIA = [
 
 
 def _tel_es(t):
+    # 03/12/2026: el Excel de Galaxia marca a veces "Sin teléfono válido (… erróneo)": sin enlace
+    if re.search(r"err[oó]ne|sin tel|no v[aá]lid", str(t or ""), re.I):
+        return ""
     d = "".join(c for c in str(t or "") if c.isdigit())
     if len(d) == 9:
         d = "34" + d
@@ -526,6 +529,82 @@ def _galaxia(estado, ahora):
                                 "con estas reglas. Lo que no sepas, como [FALTA: ...]."}}
         nuevos += 1
     return nuevos
+
+
+# ------------------------------------------------------------------ propuestas dictadas
+# 03/12/2026 (Benjamin, voz): "quiero poder pedir por voz un WhatsApp nuevo y que acabe en el
+# Tablero". La sesion (con o sin Mac) deja en todo_deltas/remotos/ un JSON
+# {"tipo": "whatsapp", "para": "...", "telefono": "...", "ws": "EPH|WM|NEX", "texto": "...",
+#  "motivo": "..."}; remotos.py lo entrega aqui y sale en la pestaña WhatsApp. Nunca se envia.
+def anadir_manual(entrada, origen, ahora=None):
+    texto = str(entrada.get("texto") or "").strip()
+    if not texto:
+        raise ValueError("falta el texto del WhatsApp")
+    ws = str(entrada.get("ws") or "").strip().upper()
+    if ws and ws not in ("EPH", "WM", "NEX"):
+        raise ValueError("ws no valido: %s (EPH, WM o NEX)" % ws)
+    para = str(entrada.get("para") or "").strip()
+    tel = _tel_es(entrada.get("telefono"))
+    if not para and not tel:
+        raise ValueError("falta a quien va (para o telefono)")
+    ahora = ahora or datetime.now()
+    clave = "manual:%s" % origen
+    with Cerrojo("whatsapp_triage"):
+        estado, _ = leer_estado(ESTADO)
+        estado.setdefault("juicios", {}); estado.setdefault("cola", {}); estado.setdefault("chats", {})
+        estado["juicios"][clave] = {
+            "clave": clave, "jid": "", "manual": True, "para": para,
+            "chat": "%s (%s)" % (para or "?", entrada.get("telefono") or "sin teléfono"),
+            "ws": ws, "telefono": tel, "borrador": texto, "requiere_respuesta": True,
+            "por_que": str(entrada.get("motivo") or "dictado por Benjamin")[:200],
+            "dia": ahora.strftime("%Y-%m-%d"), "aplicado": ahora.isoformat(timespec="seconds"),
+            "creado": ahora.isoformat(timespec="seconds"),
+            "ultimo_fecha": ahora.strftime("%d/%m %H:%M"), "juez": "voz"}
+        escribir_json(ESTADO, estado)
+    return clave
+
+
+def _manuales(estado, chats, blancos, tels):
+    """Completa el telefono de las propuestas dictadas (por nombre en la lista blanca o en los
+    leads de Galaxia) y las da por contestadas cuando Benjamin escribe en ese chat despues."""
+    leads = []
+    try:
+        leads = json.load(open(GALAXIA, encoding="utf-8")).get("leads") or []
+    except Exception:
+        pass
+    for j in estado.get("juicios", {}).values():
+        if not j.get("manual") or j.get("respondido"):
+            continue
+        if not j.get("jid"):
+            if j.get("telefono"):
+                for jid, t in tels.items():
+                    if t and t[-9:] == j["telefono"][-9:]:
+                        j["jid"] = jid
+            elif j.get("para"):
+                n = _n(j["para"])
+                cand = [jid for jid, info in blancos.items() if n and n in _n(info.get("chat"))
+                        and (not j.get("ws") or info.get("ws") == j.get("ws"))]   # S4: solo su empresa
+                if len(cand) == 1:
+                    j["jid"] = cand[0]
+                    j["telefono"] = tels.get(cand[0]) or (cand[0].split("@")[0] if cand[0].endswith("@s.whatsapp.net") else "")
+                else:
+                    cl = [L for L in leads if n and n in _n(L.get("nombre"))
+                          and j.get("ws") in ("WM", "")]                          # los leads son de WM
+                    if len(cl) == 1 and _tel_es(cl[0].get("telefono")):
+                        j["telefono"] = _tel_es(cl[0].get("telefono"))
+        if j.get("telefono") and "sin teléfono" in str(j.get("chat")):
+            j["chat"] = "%s (+%s)" % (j.get("para") or "?", j["telefono"])
+        msgs = chats.get(j.get("jid")) or []
+        try:
+            creado = datetime.fromisoformat(j.get("creado"))
+        except Exception:
+            continue
+        if any(m["yo"] and m["fecha"] > creado for m in msgs):
+            j["respondido"] = True
+
+
+def _n(s):
+    return unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower().strip()
 
 
 def _aplicar(estado, ver, tels):
@@ -664,7 +743,8 @@ def run():
                 ult_mio = max([m["pk"] for m in msgs if m["yo"]] or [0])
                 # lo ya juzgado o en cola de este chat que Benjamin contesto despues
                 for j in estado["juicios"].values():
-                    if j.get("jid") == jid and not j.get("respondido") and ult_mio > j.get("ultimo_pk", 0):
+                    if (j.get("jid") == jid and not j.get("respondido") and not j.get("manual")
+                            and ult_mio > j.get("ultimo_pk", 0)):   # 03/12: las dictadas las cierra _manuales (por fecha)
                         j["respondido"] = True
                 for c in [c for c, x in estado["cola"].items() if x["jid"] == jid]:
                     if ult_mio > estado["cola"][c]["ultimo_pk"]:
@@ -707,6 +787,12 @@ def run():
                 nuevos += _galaxia(estado, ahora)
             except Exception as e:
                 log("whatsapp_triage: leads de Galaxia no leidos (%s)" % e)
+
+            # 2a-bis) 03/12/2026: propuestas dictadas por voz o chat (telefono y si ya se envio)
+            try:
+                _manuales(estado, chats, blancos, tels)
+            except Exception as e:
+                log("whatsapp_triage: propuestas dictadas no revisadas (%s)" % e)
 
             # 2b) 02/12/2026 (D7): juez por API en esta misma pasada. Al tope o sin juez,
             #     lo que queda en cola lo juzga el Scan como antes.
