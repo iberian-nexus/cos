@@ -1,0 +1,73 @@
+--- decisiones_registro.py
++++ decisiones_registro.py
+@@ -8,7 +8,8 @@
+ pregunta CON respuesta en una fila. Copia la respuesta LITERAL — no interpreta,
+ no resume, no reformula. Ley 2: lo determinista lo hacen scripts.
+ 
+-IDEMPOTENTE Y NO DESTRUCTIVO: se reescribe entera en cada pasada, pero antes
++IDEMPOTENTE Y NO DESTRUCTIVO: si nada cambio, no toca el fichero ni archiva
++(13/10/2026). Si algo cambio, se reescribe entera, pero antes
+ lee la version anterior y CONSERVA lo que ha escrito una persona en 'Estado' y
+ 'Revisar si'. Sin eso, el primer refresco borraria el trabajo de Benjamin — que
+ es exactamente el fallo que este fichero existe para evitar.
+@@ -68,10 +69,14 @@
+ 
+ 
+ def _leer_previas(ruta):
+-    """{ID: {columna_manual: valor}} de la version anterior."""
+-    prev = {}
++    """De la version anterior devuelve (prev, filas_previas):
++    prev          = {ID: {columna_manual: valor}}  (para conservar la edicion manual)
++    filas_previas = [[valor por COLUMNAS], ...]     (para saber si algo cambio)
++    filas_previas es None si la cabecera previa no coincide con COLUMNAS: entonces
++    cuenta como cambio y se reescribe."""
++    prev, filas_previas = {}, []
+     if not os.path.exists(ruta):
+-        return prev
++        return prev, None
+     try:
+         from openpyxl import load_workbook
+         ws = load_workbook(ruta, data_only=True)[HOJA]
+@@ -91,11 +96,18 @@
+         log("decisiones: no encuentro la cabecera del registro previo — NO reescribo")
+         raise ValueError("registro previo sin cabecera 'ID'")
+     cab = [str(c or "").strip() for c in filas[hi]]
++    cab_ok = [c for c in cab if c] == COLUMNAS
+     for r in filas[hi + 1:]:
+         d = dict(zip(cab, [("" if v is None else str(v).strip()) for v in r]))
+         if d.get("ID"):
+             prev[d["ID"]] = {k: d.get(k, "") for k in MANUALES}
+-    return prev
++            filas_previas.append([d.get(k, "") for k in COLUMNAS])
++    return prev, (filas_previas if cab_ok else None)
++
++
++def _norm(filas):
++    """Mismo criterio que _leer_previas: texto, sin espacios en los bordes."""
++    return [[("" if v is None else str(v).strip()) for v in f] for f in filas]
+ 
+ 
+ def run():
+@@ -125,7 +137,7 @@
+         return {"ok": False, "motivo": "falta la carpeta Decisions/"}
+     destino = os.path.join(carpeta, NOMBRE)
+ 
+-    prev = _leer_previas(destino)
++    prev, filas_previas = _leer_previas(destino)
+ 
+     filas = []
+     # de la hoja mas antigua a la mas nueva: el registro se lee en orden
+@@ -144,6 +156,13 @@
+                 nombre, d.get("Evidencia", ""),
+             ])
+ 
++    # 13/10/2026: sin cambios = no se toca NADA. Antes se archivaba y reescribia en
++    # cada pasada (cada 30 min): 1.220 copias identicas en archiv/ entre el 01/09 y
++    # el 13/10, y el fichero aparecia como modificado en la unidad del grupo sin
++    # motivo. Xavi lo detecto sin saber de donde salia.
++    if filas_previas is not None and _norm(filas) == filas_previas:
++        return {"ok": True, "filas": len(filas), "sin_cambios": True}
++
+     if os.path.exists(destino):
+         arch = os.path.join(carpeta, "archiv")
+         os.makedirs(arch, exist_ok=True)

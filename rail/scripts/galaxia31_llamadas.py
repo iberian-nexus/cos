@@ -1,0 +1,729 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""galaxia31_llamadas.py v2 — 04/11/2026 (orden de Benjamin: ruta de contacto fija).
+
+Cada lead activo de Galaxia 31 tiene SIEMPRE su siguiente paso en el calendario de IBN.
+El script lee el Excel de leads (SOLO LECTURA), calcula el siguiente paso de cada lead segun
+la RUTA de abajo y lo coloca en el hueco libre de los proximos dias laborables.
+
+RUTA DE CONTACTO (distinto dias en los que Benjamin ya ha tocado al lead: n)
+  n=0  Lead nuevo        llamada + WhatsApp de presentacion, el mismo dia o el siguiente laborable
+  n=1  sin respuesta     llamada +1 dia laborable
+  n=2                    llamada +2 dias laborables
+  n=3                    llamada +3 dias laborables
+  n=4                    ULTIMO MENSAJE ("¿sigues interesado? si no, cierro tu solicitud") +4 dias
+  n>=5                   REVISION (25/11/2026, orden de Benjamin): si pasan 5 dias sin ninguna actividad anotada
+                         (ni tuya ni del lead), bloque 'Revisar' para volver a contactar o cerrar. Se repite hasta que lo anotes.
+                         Nunca se descarta solo. Los leads con fecha fija futura (p. ej. Alicia 14/12) quedan fuera: manda su fecha.
+  Visita agendada        WhatsApp de confirmacion el laborable anterior (tarde) + llamada el laborable siguiente
+  Respuesta del lead sin contestar         llamada HOY (prioridad maxima)
+  Sin telefono           el paso es un mensaje (Idealista), nunca llamada
+  Manual                 si 'Fecha prox.' es posterior al ultimo toque de Benjamin, manda esa fecha
+                         ("a partir de las HH:MM" / "HH:MM" en la accion fija la hora minima)
+  Se salta               estado cerrado (Descartado, Pre-reserva, Reserva firme, Visita hecha) y acciones
+                         marcadas como aplazado / lista de espera / tras las elecciones / sin accion
+
+BLOQUES MANUALES (26/11/2026, orden de Benjamin): si el lead ya tiene un bloque propio hecho a mano (sin la marca
+  cos_llamada) hoy o en el futuro, el script NO crea otro para ese lead: manda el de Benjamin (lo movio o lo creo
+  el, p. ej. un reintento). Nunca dos bloques del mismo lead por el mismo motivo. Los bloques manuales no se tocan.
+
+COLOCACION
+  Hasta 6 llamadas por dia (1 por cada 30 min libres), tarde primero (desde 15:00). Mensajes de 10 min.
+  Horizonte 7 laborables; lo que no cabe pasa al dia siguiente. Respeta jornada, comida, desplazamientos.
+
+ESCRITURA
+  SOLO calendario IBN, prefijo ⏳, OCUPADO (orden de Benjamin 03/11), marca privada cos_llamada=1.
+  Solo borra bloques propios (marca o titulo '⏳ 📞' / '⏳ 💬'); nunca eventos ajenos ni los del timebox.
+"""
+import os, re, sys, json, datetime
+
+from config import load_config, AICOS_ROOT, log, jornada
+
+SELLO = os.path.join(AICOS_ROOT, "WS_WhyMalaga", "galaxia31_llamadas_estado.json")
+LEADS_ESTADO = os.path.join(AICOS_ROOT, "WS_WhyMalaga", "galaxia_leads_estado.json")
+DISPO = os.path.join(AICOS_ROOT, "00_Global", "availability.json")
+EXCEL = "20261001_Galaxia31_Leads_Seguimiento.xlsx"
+CARPETAS = [
+    "/Users/benjaminb./Library/CloudStorage/GoogleDrive-benjamin@whymalaga.com/"
+    ".shortcut-targets-by-id/1nTmA5RqPdb_pMJsXigscOjZPXbnvX8qz/Benjamin Shared/"
+    "Listings Benjamin/20260618_PUERTO DE LA TORRE",
+    os.path.expanduser("~/mnt/Benjamin Shared/Listings Benjamin/20260618_PUERTO DE LA TORRE"),
+]
+CALENDAR = "benjamin@iberian-nexus.com"
+MARCA = "⏳"
+DUR = {"llamada": 15, "mensaje": 10}
+PASO = {"llamada": 20, "mensaje": 15}
+HUECO_POR_LLAMADA = 30
+MAX_LLAMADAS = 6
+MAX_MENSAJES = 4
+HORIZONTE = 7                      # dias laborables
+TARDE_DESDE = 15 * 60
+HORA_MIN, HORA_MAX = 7 * 60 + 30, 21 * 60 + 30
+GAPS = {1: 1, 2: 2, 3: 3, 4: 4}    # dias laborables desde el ultimo toque
+REVISION_DIAS = 5                  # dias naturales sin actividad anotada -> bloque de revision
+CERRADOS = {"descartado", "pre-reserva", "reserva firme", "visita hecha"}
+SKIP = re.compile(r"(aplazado|lista de espera|tras las elecciones|ella te avisa|sin acci[oó]n|esperar[aá]? ella)", re.I)
+ES_MENSAJE = re.compile(r"^\s*(último mensaje|ultimo mensaje|mensaje|seguimiento por whatsapp|escribir)", re.I)
+HORA = re.compile(r"(\d{1,2}):(\d{2})")
+OFICINA = "Plaza de la Marina, 2, planta 4ª, puerta D, 29015 Málaga"
+
+
+def _m(hhmm):
+    h, m = str(hhmm).split(":")[:2]
+    return int(h) * 60 + int(m)
+
+
+def _hhmm(mins):
+    return "%02d:%02d" % (mins // 60, mins % 60)
+
+
+def _fecha(v):
+    if isinstance(v, datetime.datetime):
+        return v.date()
+    if isinstance(v, datetime.date):
+        return v
+    try:
+        return datetime.date.fromisoformat(str(v)[:10])
+    except Exception:
+        return None
+
+
+def _laborable(d):
+    return d.weekday() < 5
+
+
+def _suma_lab(d, n):
+    while n > 0:
+        d += datetime.timedelta(days=1)
+        if _laborable(d):
+            n -= 1
+    return d
+
+
+def _prev_lab(d):
+    d -= datetime.timedelta(days=1)
+    while not _laborable(d):
+        d -= datetime.timedelta(days=1)
+    return d
+
+
+def _prox_lab(d):
+    while not _laborable(d):
+        d += datetime.timedelta(days=1)
+    return d
+
+
+def _ruta_excel():
+    for c in CARPETAS:
+        p = os.path.join(c, EXCEL)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def _leer(ruta):
+    import openpyxl
+    wb = openpyxl.load_workbook(ruta, read_only=True, data_only=False)
+    L = list(wb["Leads"].iter_rows(values_only=True))
+    Hh = list(wb["Historial"].iter_rows(values_only=True))
+    wb.close()
+    hist = {}
+    for r in Hh[1:]:
+        if r and r[0] and r[1]:
+            hist.setdefault(str(r[1]), []).append(
+                dict(fecha=r[0], canal=r[3], quien=str(r[4] or ""), que=r[5], res=r[6]))
+    for v in hist.values():
+        v.sort(key=lambda x: x["fecha"] if isinstance(x["fecha"], datetime.datetime) else datetime.datetime.min)
+    leads = []
+    for r in L[1:]:
+        if not r or not r[0] or not str(r[0]).startswith("G31"):
+            continue
+        leads.append(dict(
+            id=str(r[0]), nombre=r[1], tel=r[2], canal=r[4], ref=r[6], unidad=r[7], tipo=r[8],
+            precio=r[9], primer=_fecha(r[10]), estado=r[15], accion=r[18] or "",
+            proxima=_fecha(r[19]), visita=r[21], notas=r[23] or "", correo=r[24]))
+    return leads, hist
+
+
+def _tel_ok(t):
+    return len(re.sub(r"\D", "", str(t or ""))) >= 9
+
+
+def _fecha_visita(v):
+    m = re.search(r"(\d{1,2})/(\d{1,2})/(\d{4})", str(v or ""))
+    if not m:
+        return None, 0
+    d = datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    h = HORA.search(str(v))
+    return d, (int(h.group(1)) * 60 + int(h.group(2))) if h else 0
+
+
+def _paso(l, h, hoy):
+    """Siguiente paso del lead o (None, motivo)."""
+    est = str(l["estado"] or "").strip().lower()
+    acc = str(l["accion"] or "")
+    if est in CERRADOS:
+        return None, "cerrado"
+    # el ultimo mensaje del lead es un posible descarte ("no estoy interesada"): sin paso hasta que Benjamin decida
+    ult_lead = next((x for x in reversed(h) if x["quien"].strip().lower() == "lead"), None)
+    if ult_lead and str(ult_lead.get("res") or "").strip().lower() == "posible descarte":
+        return None, "posible descarte"
+    if SKIP.search(acc):
+        return None, "aplazado"
+    toques = [x for x in h if x["quien"].strip().lower() not in ("lead", "agencia", "none", "")]
+    dias = sorted({_fecha(x["fecha"]) for x in toques if _fecha(x["fecha"])})
+    n = len(dias)
+    ultimo = dias[-1] if dias else None
+    tel = _tel_ok(l["tel"])
+    base = dict(id=l["id"], n=n, ultimo=ultimo)
+
+    # 1) el lead escribio despues de nuestro ultimo toque
+    if (n and h and h[-1]["quien"].strip().lower() == "lead" and _fecha(h[-1]["fecha"]) and _fecha(h[-1]["fecha"]) > ultimo
+            and str(h[-1].get("res") or "").strip().lower() not in ("cortesia", "posible descarte")):
+        return dict(base, tipo="llamada" if tel else "mensaje", due=hoy, minstart=0, prio=0, motivo="respuesta del lead sin contestar"), None
+
+    # 2) visita agendada con fecha
+    if est == "visita agendada":
+        vd, vh = _fecha_visita(l["visita"])
+        if vd:
+            if vd >= hoy:
+                due = _prev_lab(vd)
+                if due < hoy:
+                    due = hoy
+                if ultimo and ultimo >= due:
+                    return None, "visita confirmada"
+                return dict(base, tipo="mensaje", due=due, minstart=16 * 60, prio=1, motivo="confirmar visita %s" % vd.strftime("%d/%m"), visita=vd, vhora=vh), None
+            due = _prox_lab(vd + datetime.timedelta(days=1))
+            if ultimo and ultimo > vd:
+                return None, "visita seguida"
+            return dict(base, tipo="llamada" if tel else "mensaje", due=max(due, hoy), minstart=0, prio=1, motivo="post visita %s" % vd.strftime("%d/%m")), None
+
+    # 3) manual: fecha proxima posterior al ultimo toque
+    minstart = 0
+    hm = HORA.search(acc)
+    if hm:
+        minstart = int(hm.group(1)) * 60 + int(hm.group(2))
+    if l["proxima"] and (not ultimo or l["proxima"] > ultimo):
+        tipo = "mensaje" if (ES_MENSAJE.search(acc) or not tel) else "llamada"
+        return dict(base, tipo=tipo, due=max(l["proxima"], hoy), minstart=minstart, prio=0 if hm else 2, motivo="fecha fijada"), None
+
+    # 4) ruta
+    if n >= 5:
+        act = [_fecha(x["fecha"]) for x in h if _fecha(x["fecha"])]
+        ult_act = max(act) if act else (ultimo or hoy)
+        due = max(_prox_lab(ult_act + datetime.timedelta(days=REVISION_DIAS)), hoy)
+        return dict(base, tipo="mensaje", due=due, minstart=minstart, prio=3, revision=True, ult_act=ult_act,
+                    motivo="revisión: %d días sin actividad anotada" % REVISION_DIAS), None
+    if n == 0:
+        due = _prox_lab(max(hoy, l["primer"] or hoy))
+        return dict(base, tipo="llamada" if tel else "mensaje", due=due, minstart=minstart, prio=0, motivo="lead nuevo: llamada y WhatsApp de presentacion"), None
+    due = _suma_lab(ultimo, GAPS[n])
+    tipo = "mensaje" if (n == 4 or not tel) else "llamada"
+    return dict(base, tipo=tipo, due=max(due, hoy), minstart=minstart, prio=3,
+                motivo="ultimo mensaje" if n == 4 else "reintento %d" % n), None
+
+
+def _es_tra(l):
+    return "trastero" in (str(l.get("unidad") or "") + " " + str(l.get("ref") or "")).lower() or "-tra" in str(l.get("ref") or "").lower()
+
+
+def _unidad_corta(l):
+    u = str(l["unidad"] or l["ref"] or "").replace("WM-G31-", "")
+    return u or "promoción"
+
+
+ENTREGA = " Si objeta el plazo: entrega prevista a finales de 2028; la reserva de 5.500 € cuenta dentro del 30 %% al inicio de obra y el 70 %% se paga a la entrega; el precio queda fijado hoy."
+
+
+def _guion(p, l):
+    if p.get("revision") or _es_tra(l):
+        return _guion0(p, l)
+    return _guion0(p, l) + (ENTREGA.replace("%%", "%") if p["motivo"].startswith(("confirmar", "post", "respuesta")) is False else "")
+
+
+def _guion0(p, l):
+    t, n, mot = p["tipo"], p["n"], p["motivo"]
+    if p.get("revision"):
+        f = p.get("ult_act")
+        return ("Sin actividad anotada desde el %s. Decide: volver a contactar (llamada o WhatsApp) o cerrarlo como Descartado. "
+                "Si ya hablaste con esta persona, cuéntamelo en el chat y lo anoto." % (f.strftime("%d/%m") if f else "?"))
+    if _es_tra(l) and not mot.startswith(("confirmar", "post", "respuesta")):
+        if n == 0:
+            return ("Presentación: soy Benjamin, de Why Malaga. Trastero de 35 m² en Puerto de la Torre, 40.000 € + IVA. "
+                    "Pregunta para qué lo necesita (almacén, negocio) y cuándo puede ver el plano en la oficina. "
+                    "Si no contesta, WhatsApp con 'llámame cuando puedas'. No hables de la cooperativa ni del plazo de entrega salvo que lo pregunte.")
+        return ("Reintento %d sobre el trastero de 35 m². Pregunta para qué lo necesita y ofrécele ver el plano en la oficina. "
+                "No hables de la cooperativa ni del plazo de entrega salvo que lo pregunte." % n)
+    if mot.startswith("confirmar visita"):
+        return "Confirma por WhatsApp la visita y manda la dirección: %s. A las %s." % (OFICINA, _hhmm(p.get("vhora", 0)) if p.get("vhora") else "hora acordada")
+    if mot.startswith("post visita"):
+        return "Pregunta qué le pareció. Objetivo: cerrar siguiente paso (reserva o dudas)."
+    if mot.startswith("respuesta"):
+        return "El lead ha escrito después de tu último toque. Contesta hoy."
+    if p["tipo"] == "mensaje" and n == 4:
+        return "Último mensaje: ¿sigue interesado? Si no, cierras su solicitud. Después no se programa más."
+    if n == 0:
+        return "Presentación: soy Benjamin, de Why Malaga. Promoción de 6 viviendas nuevas, precio de coste, licencia concedida, algunas reservadas. Objetivo: cita en la oficina. Si no contesta, WhatsApp con tu teléfono y 'llámame cuando puedas'."
+    return "Reintento %d. Si no contesta, WhatsApp breve con tu teléfono y escasez (algunas reservadas). No menciones 'cooperativa' hasta que quiera cita. Reserva de 5.500 €, que cuenta dentro del 30 %% al inicio de obra. 70 %% a la entrega, a finales de 2028. Los 5.000 € de la cooperativa no se mencionan hasta que quiera cita." % n
+
+
+TEL_BENJAMIN = "660 588 816"
+
+
+def _wa_si_no_contesta(p, l):
+    t = _wa_raw(p, l)
+    i = t.find(", ")
+    if t and not t.startswith(t[:i] + ", soy") and i > 0 and i + 2 < len(t):
+        t = t[:i + 2] + t[i + 2].lower() + t[i + 3:]
+        if t[i + 2] == "¿" and i + 3 < len(t):
+            t = t[:i + 3] + t[i + 3].lower() + t[i + 4:]
+    return t.strip()
+
+
+def _wa_raw(p, l):
+    """Texto de WhatsApp listo para pegar si la llamada no tiene respuesta (solo bloques de llamada)."""
+    nom = str(l["nombre"] or "").split(" ")[0].title()
+    if not nom or nom.lower().startswith(("señora", "senora", "llamada", "nombre")):
+        hola = "Hola"
+    else:
+        hola = "Hola %s" % nom
+    mot = p["motivo"]
+    # Presentacion solo si aun no has escrito ni hablado con esta persona (regla de Benjamin 19/11)
+    pres = ", soy Benjamin, de Why Malaga." if p["n"] == 0 and not mot.startswith("post visita") else ","
+    if p.get("revision"):
+        cosa = "el trastero de 35 m² de Puerto de la Torre" if _es_tra(l) else "Puerto de la Torre"
+        return "%s%s ¿Sigues interesado en %s? Si ya no, dímelo y cierro tu solicitud." % (hola, pres, cosa)
+    if _es_tra(l) and not mot.startswith(("confirmar", "post", "respuesta")):
+        if p["tipo"] == "llamada" and (p["n"] == 0 or mot.startswith("lead nuevo")):
+            return ("%s%s Te he llamado por tu mensaje sobre el trastero de 35 m² de Puerto de la Torre. "
+                    "Llámame cuando puedas o dime a qué hora te va bien y te llamo yo." % (hola, pres))
+        if p["tipo"] == "llamada":
+            return ("%s%s Te he intentado llamar por el trastero de 35 m² de Puerto de la Torre. "
+                    "¿Te va bien que te llame hoy o prefieres otra hora?" % (hola, pres))
+        return ("%s%s ¿Pudiste mirar la información del trastero de 35 m²? Si te encaja, te cuento las condiciones "
+                "y puedes ver el plano en la oficina." % (hola, pres))
+    if p["tipo"] != "llamada":
+        # bloque de mensaje: seguimiento por WhatsApp, sin "te he llamado"
+        if mot.startswith("confirmar visita"):
+            return ("%s%s Te escribo para confirmar la visita. ¿Sigue yéndote bien? "
+                    "Si prefieres moverla, dime otro día." % (hola, pres))
+        return ("%s%s ¿Pudiste mirar la información que te mandé de Puerto de la Torre? "
+                "Si alguna vivienda te encaja, te explico cómo funciona la reserva. Algunas ya están reservadas. "
+                "" % (hola, pres))
+    if mot.startswith("post visita"):
+        return ("%s%s Te he llamado para saber qué te pareció la visita. "
+                "¿Cuándo te va bien que hablemos?" % (hola, pres))
+    if p["n"] == 0 or mot.startswith("lead nuevo"):
+        # texto de Benjamin 26/11/2026 para mensajes nuevos: canal y vivienda del lead, sin plazos ni licencia
+        canal = " en Idealista" if "idealista" in str(l.get("canal") or "").lower() else ""
+        tipo = str(l.get("tipo") or "").lower()
+        if "dormitorio" in tipo:
+            obj = "el piso de %s en Puerto de la Torre" % tipo.replace("dormitorios", "dormitorios").strip()
+        elif "estudio" in tipo:
+            obj = "el estudio en Puerto de la Torre"
+        else:
+            obj = "la promoción de Puerto de la Torre"
+        return ("%s%s Te he llamado por tu mensaje%s sobre %s. "
+                "Llámame cuando puedas o dime a qué hora te va bien y te llamo yo." % (hola, pres, canal, obj))
+    return ("%s%s Te he intentado llamar por la promoción de Puerto de la Torre. "
+            "Quedan pocas viviendas libres, algunas ya están reservadas. ¿Te va bien que te llame hoy o prefieres otra hora? "
+            "" % (hola, pres))
+
+
+WA_FUENTE = os.path.join(AICOS_ROOT, "WS_WhyMalaga", "galaxia_whatsapp.json")
+
+
+def _wa():
+    try:
+        return {x["lead"]: x for x in json.load(open(WA_FUENTE)).get("leads", [])}
+    except Exception:
+        return {}
+
+
+def _fuentes(l, wa):
+    """Que ve y que NO ve el sistema de este lead (para que Benjamin sepa si debe comprobar algo a mano)."""
+    if not _tel_ok(l["tel"]):
+        w = "WhatsApp: sin teléfono en el Excel, no veo ningún chat"
+    elif l["id"] in wa:
+        x = wa[l["id"]]
+        w = "WhatsApp: veo el chat, último mensaje %s de %s" % ((x.get("ultimo_fecha") or "")[:10], x.get("ultimo_quien"))
+    else:
+        w = "WhatsApp: sin mensajes recientes o sin chat"
+    idea = " · Idealista: no veo lo que tú contestas allí" if "idealista" in str(l["canal"] or "").lower() else ""
+    return "Lo que veo: %s%s · Llamadas y emails: solo si me los cuentas. Si ya lo contactaste por otro canal, dímelo antes de llamar." % (w, idea)
+
+
+def _brief(p, l, hist, wa=None):
+    wa = wa or {}
+    pr = l["precio"]
+    precio = ("{:,.0f}".format(pr).replace(",", ".") + " € + IVA") if isinstance(pr, (int, float)) else ""
+    lin = ["%s · %s" % (l["nombre"], l["tel"] or "sin teléfono (solo Idealista)"),
+           "Unidad: %s%s%s" % (_unidad_corta(l), (" · " + str(l["tipo"])) if l["tipo"] else "", (" · " + precio) if precio else ""),
+           "Estado: %s%s · contactos tuyos: %d" % (l["estado"], (" · lead desde %s" % l["primer"].strftime("%d/%m")) if l["primer"] else "", p["n"]),
+           "Motivo: " + p["motivo"],
+           "Guion: " + _guion(p, l)]
+    wat = _wa_si_no_contesta(p, l)
+    if wat:
+        # el texto va al principio, en su propio bloque, para copiar y pegar sin buscarlo
+        lin = [("WhatsApp si no contesta (copia y pega):" if p["tipo"] == "llamada" else "WhatsApp sugerido (copia y pega):"), wat, ""] + lin
+    h = hist[-4:]
+    if h:
+        lin.append("Historial:")
+        for x in h:
+            f = x["fecha"].strftime("%d/%m") if isinstance(x["fecha"], datetime.datetime) else ""
+            lin.append("- %s %s · %s%s" % (f, x["quien"], (x["que"] or "")[:110], (" → " + str(x["res"])[:60]) if x["res"] else ""))
+    if l["notas"]:
+        lin.append("Notas: " + str(l["notas"])[:240])
+    m = re.search(r'HYPERLINK\("([^"]+)"', str(l["correo"] or ""))
+    if m:
+        lin.append("Correo: " + m.group(1))
+    lin.append(_fuentes(l, wa))
+    lin.append("Excel: %s · máx. %d min. Luego cuéntame el resultado en el chat y lo anoto." % (l["id"], DUR[p["tipo"]]))
+    return "\n".join(lin)
+
+
+def _ocupado(dispo, dia, almuerzo, extra):
+    fecha = dia.isoformat()
+    fuera = []
+    for ev in dispo.get("all_day_events", []) or []:
+        s = json.dumps(ev, ensure_ascii=False)
+        if fecha in s and re.search(r"(vacacion|urlaub|festivo|feiertag|holiday|libre|viaje|reise|✈)", s, re.I):
+            return None
+    for b in dispo.get("busy_blocks", []):
+        if not str(b.get("start", "")).startswith(fecha):
+            continue
+        if re.match(r"^\u23f3 (\U0001F4DE|\U0001F4AC)", b.get("titulo") or ""):
+            continue            # bloques de llamada propios: no ocupan hueco (los que se mantienen se reponen aparte)
+        if b.get("all_day"):
+            return None
+        ini, fin = _m(b["start"][11:16]), _m(b["end"][11:16])
+        loc = (b.get("location") or "").strip()
+        if loc and not re.match(r"^(https?://|meet\.|zoom\.|teams\.)", loc, re.I):
+            ini -= 30
+            fin += 30
+        else:
+            fin += 10
+        fuera.append((max(0, ini), fin))
+    if almuerzo:
+        fuera.append((_m(almuerzo[0]), _m(almuerzo[1])))
+    fuera.extend(extra)
+    return sorted(fuera)
+
+
+def _huecos(ocupado, ventana, desde):
+    ini, fin = max(_m(ventana[0]), desde), _m(ventana[1])
+    libres, cur = [], ini
+    for a, b in ocupado:
+        if b <= cur or a >= fin:
+            continue
+        if a > cur:
+            libres.append((cur, min(a, fin)))
+        cur = max(cur, b)
+        if cur >= fin:
+            break
+    if cur < fin:
+        libres.append((cur, fin))
+    return [(a, b) for a, b in libres if b - a >= 10]
+
+
+def _orden_pref(libres):
+    pm, am = [], []
+    for a, b in libres:
+        if b > TARDE_DESDE:
+            pm.append((max(a, TARDE_DESDE), b))
+        if a < TARDE_DESDE:
+            am.append((a, min(b, TARDE_DESDE)))
+    return [s for s in pm + am if s[1] - s[0] >= 10]
+
+
+def _colocar(segs, tipo, minstart):
+    dur, paso = DUR[tipo], PASO[tipo]
+    for i, (a, b) in enumerate(segs):
+        ini = max(a, minstart)
+        if b - ini >= dur:
+            nuevo = []
+            if ini - a >= 10:
+                nuevo.append((a, ini))
+            if b - (ini + paso) >= 10:
+                nuevo.append((ini + paso, b))
+            segs[i:i + 1] = nuevo
+            return ini, ini + dur
+    return None
+
+
+def _servicio():
+    import timebox
+    return timebox._servicio()
+
+
+def _iso_local(d, hh=0, mm=0):
+    from zoneinfo import ZoneInfo
+    return datetime.datetime(d.year, d.month, d.day, hh, mm, tzinfo=ZoneInfo("Europe/Madrid")).isoformat()
+
+
+def _propios(svc, desde, hasta):
+    items, tok = [], None
+    while True:
+        r = svc.events().list(calendarId=CALENDAR, timeMin=_iso_local(desde), timeMax=_iso_local(hasta + datetime.timedelta(days=1)),
+                              singleEvents=True, maxResults=250, pageToken=tok).execute()
+        items += r.get("items", [])
+        tok = r.get("nextPageToken")
+        if not tok:
+            break
+    out = []
+    for ev in items:
+        priv = (ev.get("extendedProperties", {}).get("private", {}) or {})
+        titulo = ev.get("summary", "")
+        if priv.get("cos_llamada") == "1" or re.match(r"^⏳ (\U0001F4DE|\U0001F4AC)", titulo):
+            out.append(ev)
+    return out
+
+
+def _tipo_ev(ev):
+    t = ev.get("summary", "")
+    return "mensaje" if "\U0001F4AC" in t else "llamada"
+
+
+def _norm(s):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", str(s or "")) if not unicodedata.combining(c)).strip().lower()
+
+
+def _lead_ev(ev, por_nombre):
+    lid = (ev.get("extendedProperties", {}).get("private", {}) or {}).get("lead")
+    if lid:
+        return lid
+    m = re.search(r"(?:Llamar a|Escribir a|Revisar) ([^·]+)", ev.get("summary", ""))
+    if m:
+        return por_nombre.get(_norm(m.group(1)))      # None si el nombre es ambiguo (Jesus/Jesús, Patricia)
+    return None
+
+
+def _lead_desc(ev):
+    m = re.search(r"Excel: (G31-\d+)", ev.get("description") or "")
+    return m.group(1) if m else None
+
+
+def _es_marcado(ev):
+    return (ev.get("extendedProperties", {}).get("private", {}) or {}).get("cos_llamada") == "1"
+
+
+def _manuales(propios, por_nombre, hoy):
+    """{lead: [eventos]} de bloques propios SIN marca (hechos a mano) de hoy en adelante."""
+    out = {}
+    for ev in propios:
+        if _es_marcado(ev):
+            continue
+        lid = _lead_ev(ev, por_nombre) or _lead_desc(ev)
+        if lid and ev.get("start", {}).get("dateTime", "")[:10] >= hoy.isoformat():
+            out.setdefault(lid, []).append(ev)
+    return out
+
+
+def run(dry=False):
+    dry = dry or ("--dry-run" in sys.argv)
+    forzar = bool(os.environ.get("AICOS_LLAMADAS_AHORA"))
+    ahora = datetime.datetime.now()
+    hoy = ahora.date()
+    cfg = load_config()
+    if not forzar:
+        if ahora.weekday() >= 5:
+            return {"ok": True, "motivo": "fin de semana"}
+        nm = ahora.hour * 60 + ahora.minute
+        if not (HORA_MIN <= nm <= HORA_MAX):
+            return {"ok": True, "motivo": "fuera de ventana"}
+    ruta = _ruta_excel()
+    if not ruta:
+        return {"ok": False, "motivo": "no encuentro " + EXCEL}
+    est = {}
+    try:
+        est = json.load(open(SELLO))
+    except Exception:
+        pass
+    try:
+        ls = json.load(open(LEADS_ESTADO))
+    except Exception:
+        ls = {}
+    if not forzar and ls.get("ultimo_ok") != hoy.isoformat() and ahora.hour < 11:
+        return {"ok": True, "motivo": "espero a la sincronizacion de leads"}
+    mt = os.path.getmtime(ruta)
+    if not forzar:
+        if est.get("dia") == hoy.isoformat() and est.get("mtime") == mt:
+            return {"ok": True, "motivo": "sin cambios en el Excel"}
+        if (ahora.timestamp() - mt) < 300:
+            return {"ok": True, "motivo": "Excel recien editado, espero"}
+
+    leads, hist = _leer(ruta)
+    wa = _wa()
+    por_id = {l["id"]: l for l in leads}
+    cuenta = {}
+    for l in leads:
+        if l["nombre"]:
+            k = _norm(str(l["nombre"]).split(" ")[0])
+            cuenta.setdefault(k, []).append(l["id"])
+    por_nombre = {k: v[0] for k, v in cuenta.items() if len(v) == 1}      # nombres repetidos: sin cruce por titulo
+    pasos, enfriados, saltados = [], [], {}
+    for l in leads:
+        p, mot = _paso(l, hist.get(l["id"], []), hoy)
+        if p:
+            pasos.append(p)
+        else:
+            saltados[mot] = saltados.get(mot, 0) + 1
+            if mot == "enfriado":
+                enfriados.append(l["id"])
+
+    # Regla 16/11: "lead nuevo" es el que aun no tiene ningun toque tuyo, tenga o no fecha fijada en el Excel
+    # (la sincronizacion de leads escribe la fecha, y antes eso lo sacaba de la regla de las 24 h).
+    for p in pasos:
+        p["nuevo"] = (p["n"] == 0 and p["tipo"] == "llamada")
+        if p["nuevo"]:
+            p["prio"] = 0
+
+    dias = []
+    d = _prox_lab(hoy) if not _laborable(hoy) else hoy
+    while len(dias) < HORIZONTE:
+        if _laborable(d):
+            dias.append(d)
+        d += datetime.timedelta(days=1)
+
+    svc, propios = None, []
+    if not dry:
+        svc = _servicio()
+        propios = _propios(svc, dias[0], dias[-1])
+    exist = {}
+    for ev in propios:
+        lid = _lead_ev(ev, por_nombre)
+        if lid:
+            exist.setdefault(lid, []).append(ev)
+
+    try:
+        dispo = json.load(open(DISPO))
+    except Exception:
+        dispo = {}
+    from config import almuerzo
+    alm = almuerzo(cfg) or ("14:00", "15:00")
+
+    manuales = _manuales(propios, por_nombre, hoy)
+    if manuales:
+        pasos = [p for p in pasos if p["id"] not in manuales]
+    pendientes = sorted(pasos, key=lambda p: (p["prio"], p["due"], -(p["n"]), p["id"]))
+    plan, usados = [], set()
+    for dia in dias:
+        ventana = jornada(dia, cfg)
+        if not ventana:
+            continue
+        pend_hoy = [p for p in pendientes if p["id"] not in usados and p["due"] <= dia]
+        if not pend_hoy:
+            continue
+        # bloques propios que ya existen ese dia ocupan hueco (y se respetan si el paso sigue valiendo)
+        spans, mantener = [], {}
+        for p in pend_hoy:
+            for ev in exist.get(p["id"], []):
+                if ev["start"].get("dateTime", "")[:10] == dia.isoformat() and _tipo_ev(ev) == p["tipo"]:
+                    a, b = _m(ev["start"]["dateTime"][11:16]), _m(ev["end"]["dateTime"][11:16])
+                    mantener[p["id"]] = ev
+                    spans.append((a, b + 5))
+        ocup = _ocupado(dispo, dia, alm, spans)
+        if ocup is None:
+            continue
+        desde = (ahora.hour * 60 + ahora.minute + 10) if dia == hoy else 0
+        segs = _orden_pref(_huecos(ocup, ventana, desde))
+        hueco = sum(b - a for a, b in segs)
+        cupo_ll = min(MAX_LLAMADAS - sum(1 for p in pend_hoy if p["id"] in mantener and p["tipo"] == "llamada"), hueco // HUECO_POR_LLAMADA)
+        cupo_ms = MAX_MENSAJES
+        # primero los que ya tienen bloque ese dia, luego por prioridad
+        orden = [p for p in pend_hoy if p["id"] in mantener] + [p for p in pend_hoy if p["id"] not in mantener]
+        for p in orden:
+            if p["id"] in mantener:
+                ev = mantener[p["id"]]
+                plan.append((dia, _m(ev["start"]["dateTime"][11:16]), _m(ev["end"]["dateTime"][11:16]), p, ev))
+                usados.add(p["id"])
+                continue
+            if p["tipo"] == "llamada":
+                if cupo_ll <= 0:
+                    continue
+            elif cupo_ms <= 0:
+                continue
+            sl = _colocar(segs, p["tipo"], p["minstart"])
+            if not sl:
+                continue
+            if p["tipo"] == "llamada":
+                cupo_ll -= 1
+            else:
+                cupo_ms -= 1
+            plan.append((dia, sl[0], sl[1], p, None))
+            usados.add(p["id"])
+        # Regla 12/11: un lead nuevo se llama en las primeras 24 h. Si no cupo, se alarga la jornada hasta 19:30
+        # y, si aun asi no hay sitio, se mueve un reintento (no un lead nuevo ni una respuesta del lead).
+        if dia in dias[:2]:
+            for p in [q for q in pend_hoy if q["id"] not in usados and q.get("nuevo")]:
+                ext = _huecos(ocup, (ventana[0], "19:30"), max(desde, _m(ventana[1])))
+                sl = _colocar(ext, "llamada", p["minstart"])
+                if not sl:
+                    # desalojar el reintento ya planificado ese dia con menor prioridad
+                    cand = [x for x in plan if x[0] == dia and x[3]["tipo"] == "llamada" and x[3]["prio"] >= 2
+                            and not x[3].get("nuevo") and x[3]["minstart"] <= x[1]]
+                    if not cand:
+                        continue
+                    x = max(cand, key=lambda y: (y[3]["prio"], y[3]["due"]))
+                    plan.remove(x)
+                    usados.discard(x[3]["id"])
+                    if x[4]:
+                        mantener.pop(x[3]["id"], None)
+                    sl = (x[1], x[1] + DUR["llamada"])
+                plan.append((dia, sl[0], sl[1], p, None))
+                usados.add(p["id"])
+
+    sin_sitio = [p["id"] for p in pasos if p["id"] not in usados and p["due"] <= dias[-1]]
+    borrados = creados = 0
+    if not dry:
+        conservar = {ev["id"] for *_, ev in plan if ev}
+        ahora_min = ahora.hour * 60 + ahora.minute
+        for ev in propios:
+            if ev["id"] in conservar:
+                continue
+            if not _es_marcado(ev):
+                # bloque sin marca (hecho por el conector): solo se borra si su lead esta cerrado o dijo que no
+                lid = _lead_ev(ev, por_nombre) or _lead_desc(ev)
+                l = por_id.get(lid) if lid else None
+                if not l or _paso(l, hist.get(lid, []), hoy)[1] not in ("cerrado", "posible descarte"):
+                    continue
+            ini = ev["start"].get("dateTime", "")
+            if ini[:10] < hoy.isoformat() or (ini[:10] == hoy.isoformat() and _m(ini[11:16]) <= ahora_min):
+                continue   # lo pasado y lo ya empezado no se toca
+            svc.events().delete(calendarId=CALENDAR, eventId=ev["id"]).execute()
+            borrados += 1
+    resumen = []
+    for dia, a, b, p, ev in sorted(plan, key=lambda x: (x[0], x[1])):
+        l = por_id[p["id"]]
+        icono = "\U0001F4DE" if p["tipo"] == "llamada" else "\U0001F4AC"
+        verbo = "Llamar a" if p["tipo"] == "llamada" else ("Revisar" if p.get("revision") else "Escribir a")
+        titulo = "%s %s %s %s · %s" % (MARCA, icono, verbo, str(l["nombre"]).split(" ")[0].title(), _unidad_corta(l))
+        resumen.append((dia.isoformat(), _hhmm(a), p["id"], p["tipo"], p["motivo"]))
+        if dry:
+            print(dia.strftime("%a %d/%m"), _hhmm(a), "-", _hhmm(b), titulo, "|", p["motivo"])
+            continue
+        if ev:
+            continue
+        body = {"summary": titulo, "description": _brief(p, l, hist.get(p["id"], []), wa),
+                "start": {"dateTime": "%sT%s:00" % (dia.isoformat(), _hhmm(a)), "timeZone": "Europe/Madrid"},
+                "end": {"dateTime": "%sT%s:00" % (dia.isoformat(), _hhmm(b)), "timeZone": "Europe/Madrid"},
+                "extendedProperties": {"private": {"cos_llamada": "1", "lead": p["id"], "tipo": p["tipo"]}}}
+        svc.events().insert(calendarId=CALENDAR, body=body).execute()
+        creados += 1
+    res = dict(ok=True, manuales=sorted(manuales), planificados=len(plan), creados=creados, borrados=borrados, sin_sitio=sin_sitio,
+               enfriados=enfriados, saltados=saltados)
+    if dry:
+        print(json.dumps(res, ensure_ascii=False))
+        if "--brief" in sys.argv and plan:
+            dia, a, b, p, ev = plan[0]
+            print(_brief(p, por_id[p["id"]], hist.get(p["id"], []), wa))
+        return res
+    est.update(dia=hoy.isoformat(), mtime=mt, resultado=json.dumps(res, ensure_ascii=False), plan=resumen)
+    json.dump(est, open(SELLO, "w"), ensure_ascii=False, indent=1)
+    log("galaxia31_llamadas v2: %s" % json.dumps(res, ensure_ascii=False))
+    return res
+
+
+if __name__ == "__main__":
+    run()

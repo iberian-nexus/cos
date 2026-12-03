@@ -1,0 +1,220 @@
+{
+  "whatsapp_triage": {
+    "juez": "api",
+    "_juez": "02/12/2026 (D7): las propuestas de WhatsApp las juzga el juez por API del Mac en cada pasada (llm.py -> cos.juez). Al tope o sin clave vuelven solas al Scan. Vuelta atras: \"scan\"."
+  },
+  "pipeline": {
+    "_nota": "02/12/2026: launchd arranca cada 10 min. Pasada completa cada minutos_completa; entre medias, en la franja, pasada ligera (correo nuevo, juez, jobs, entregas, deltas, Tablero). Fuera de la franja solo las completas. Ver run_pipeline._tipo_pasada.",
+    "minutos_completa": 30,
+    "franja_ligera": {"dias": [0, 1, 2, 3, 4], "desde": "08:00", "hasta": "20:00"}
+  },
+  "calendar_map": {
+    "benjamin@iberian-nexus.com": "NEXUS",
+    "b.bartsch@ephemerallgroup.com": "EPH",
+    "benjamin@whymalaga.com": "WM",
+    "Kalender": "PERSONAL",
+    "Birthdays": "PERSONAL",
+    "Festivos en España": "PERSONAL",
+    "Geburtstage": "PERSONAL",
+    "Found in Mail": "IGNORAR"
+  },
+  "mail_accounts": {
+    "eph": {
+      "email": "b.bartsch@ephemerallgroup.com",
+      "ws_folder": "WS_Ephemerall",
+      "limites": {
+        "_nota": "Recorte SOLO de EPH (21/09/2026). Su digest pesaba 128 KB y lo leen las ~51 pasadas de la semana. mail_triage se trae el hilo entero por API cuando toca redactar, asi que el extracto largo aqui era doble pago. WM se queda como estaba: 16 KB y es la unica ventana del CoS sobre ese negocio.",
+        "snippet_chars": 150,
+        "body_excerpt_chars": 500,
+        "mail_lookback_days": 6
+      }
+    },
+    "wm": {
+      "email": "benjamin@whymalaga.com",
+      "ws_folder": "WS_WhyMalaga",
+      "limites": {
+        "sent_excerpt_chars": 600,
+        "_nota": "14/10/2026: enviados con texto limitado a 600 car. (COS-20261014-S3, decisión de Benjamin)"
+      }
+    },
+    "nex": {
+      "email": "benjamin@iberian-nexus.com",
+      "ws_folder": "WS_IberianNexus",
+      "_nota": "Anadida 25/09/2026 para el buzon de IBN (robo de cables con Mila). Sin token se salta sola; autorizar con scripts/autorizar_cuenta.py nex.",
+      "limites": {
+        "sent_excerpt_chars": 600,
+        "_nota": "14/10/2026: enviados con texto limitado a 600 car. (COS-20261014-S3, decisión de Benjamin)"
+      }
+    }
+  },
+  "mail_lookback_days": 8,
+  "mail_max_messages": 90,
+  "snippet_chars": 300,
+  "body_excerpt_chars": 1500,
+  "deliver_map": {
+    "eph": {
+      "cuenta": "b.bartsch@ephemerallgroup.com",
+      "root": "/Users/benjaminb./Library/CloudStorage/GoogleDrive-b.bartsch@ephemerallgroup.com/Geteilte Ablagen/BU.01_ENERGY",
+      "destinos": {
+        "estrategia": "02_STRATEGY",
+        "modelo_negocio": "03_OFFER & BUSINESS MODEL",
+        "producto": "04_PRODUCT & SOLUTION",
+        "gtm": "05_GTM & SALES",
+        "ofertas": "06_OFFERS",
+        "partner_notes": "07_SPECIFIC PARTNERS/Partner Notes",
+        "decks": "08_MARKETING & PROOF/Decks & One-Pagers",
+        "financiero": "09_FINANCIAL REPORTING",
+        "management": "10_MANAGEMENT & REPORTING",
+        "referencias": "11_PROJECT REFERENCES",
+        "weekly_reports": "10_MANAGEMENT & REPORTING/Weekly Reports",
+        "inbox": "01_INBOX",
+        "decisiones": "02_STRATEGY/Decisions",
+        "roadmap": "02_STRATEGY/Business Roadmap",
+        "ofertas_activas": "06_OFFERS/06.01_Active Offers",
+        "ofertas_enviadas": "06_OFFERS/06.02_Submitted Offers",
+        "ofertas_negociacion": "06_OFFERS/06.03_Negotiation",
+        "ofertas_cerradas": "06_OFFERS/06.04_Closed Offers",
+        "oferta_albacete": "06_OFFERS/06.01_Active Offers/20260831_Albacete_ENDESA",
+        "partners_carga": "07_SPECIFIC PARTNERS/Charging & Energy Systems",
+        "partners_digital": "07_SPECIFIC PARTNERS/Digital & Access Systems",
+        "partners_hosteleria": "07_SPECIFIC PARTNERS/Hospitality & Service Partners",
+        "partners_modular": "07_SPECIFIC PARTNERS/Modular & Industrial Partners",
+        "case_studies": "08_MARKETING & PROOF/Case Studies",
+        "decks_cpo": "08_MARKETING & PROOF/Decks & One-Pagers/01_Present_CPO",
+        "decks_operadores": "08_MARKETING & PROOF/Decks & One-Pagers/02_Present_Operadores",
+        "decks_investor": "08_MARKETING & PROOF/Decks & One-Pagers/03_Present_Investor",
+        "unit_economics": "09_FINANCIAL REPORTING/Unit Economics",
+        "forecasts": "09_FINANCIAL REPORTING/Forecasts",
+        "actas": "10_MANAGEMENT & REPORTING/Meeting Minutes",
+        "action_plans": "10_MANAGEMENT & REPORTING/Action Plans",
+        "monthly_reviews": "10_MANAGEMENT & REPORTING/Monthly Reviews",
+        "proyectos_activos": "11_PROJECT REFERENCES/11.01_Active Projects",
+        "lista_referencias": "11_PROJECT REFERENCES/11.04_Master Reference List"
+      },
+      "_nota": "Actualizado el 22/09/2026. La unidad EPH se migro a la unidad compartida BU.01_ENERGY y se renombraron TODAS las carpetas (01.01.01_Strategy -> 02_STRATEGY, etc.). El deliver_map seguia apuntando a la estructura vieja, asi que 'decisiones' fallaba y las entregas caian en la raiz antigua (ahi quedo, p.ej., el tracker del Prep Weekly de Xavi). Rutas verificadas carpeta a carpeta contra el Drive antes de escribir esto.",
+      "_verificado_el": "2026-09-22",
+      "_nota_s13": "14/10/2026 (COS-20261014-S13): 22 claves de segundo nivel anadidas, todas verificadas contra el montaje BU.01_ENERGY el 14/10/2026. Las de primer nivel no cambian.",
+      "biblioteca": "08_MARKETING & PROOF/Decks & One-Pagers/01_Present_CPO/20260921_1519_EPH_Waypoint_CPO_Pitch_EN_v5.pptx"
+    },
+    "wm": {
+      "cuenta": "benjamin@whymalaga.com",
+      "root": "/Users/benjaminb./Library/CloudStorage/GoogleDrive-benjamin@whymalaga.com/Meine Ablage/Benjamin Shared",
+      "destinos": {
+        "crm": "CRM",
+        "listings": "Listings",
+        "marketing": "Marketing",
+        "colaboradores": "Colaboradores",
+        "contratos": "Contratos Templates Promotores",
+        "partners": "Partners de Servicios",
+        "inbox": "00.00_Inbox"
+      }
+    },
+    "nexus": {
+      "cuenta": "benjamin@iberian-nexus.com",
+      "root": "/Users/benjaminb./Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com/Meine Ablage",
+      "verificado": true,
+      "destinos": {},
+      "verificado_el": "2026-09-02",
+      "nota": "Verificado el 02/09/2026 desde el Mac: la unidad compartida 'Contabilidad' esta montada por Drive para escritorio, asi que el rail puede ESCRIBIR binarios ahi directamente. Esto anula la limitacion 1 del traspaso contable (base64 corrompe los xlsx) y la decision abierta 1 de su apartado 4.3.",
+      "_contabilidad": {
+        "_por_que_no_esta_en_destinos": "La contabilidad NO pasa por deliver_path. contable_push.py resuelve su propia ruta absoluta (ver su constante _DRIVE) y es el unico escritor de los libros. Estaban aqui como destinos con rutas absolutas y daban ROTO en deliver_check desde el 02/09/2026: el resolutor une segmento a segmento bajo la raiz del ws, asi que una ruta absoluta se convierte en 'Meine Ablage/Users/...'. Tampoco sirve subir con '..': el montaje de Drive no resuelve el salto a la carpeta hermana 'Unidades compartidas'. Se documenta aqui para que nadie las vuelva a meter en destinos.",
+        "carpeta_2026": "/Users/benjaminb./Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com/Unidades compartidas/Contabilidad/2026",
+        "libros_contables": "/Users/benjaminb./Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com/Unidades compartidas/Contabilidad/2026/Libros contables",
+        "escritor": "contable_push.py",
+        "verificado_el": "2026-09-22"
+      }
+    }
+  },
+  "whisper": {
+    "_nota": "Rutas FIJAS, no adivinadas. launchd arranca el pipeline con PATH minimo (/usr/bin:/bin:/usr/sbin:/sbin) y /opt/homebrew/bin NO esta ahi: por eso el 02/09 la etapa reporto 'falta ffmpeg' aunque en la Terminal de Benjamin funcionaba.",
+    "bin": "/opt/homebrew/bin/whisper-cli",
+    "ffmpeg": "/opt/homebrew/bin/ffmpeg",
+    "modelo": "~/.aicos/models/ggml-large-v3-q5_0.bin"
+  },
+  "mail_sent_lookback_days": 45,
+  "clickup": {
+    "_nota": "Puente CoS <-> ClickUp (20/09/2026). Decisiones de Benjamin: en conflicto manda ClickUp; las tareas de Xavier entran automaticamente pero solo despues del abgleich, y si ya existe la tarea solo se enlaza.",
+    "workspace": "9015492016",
+    "usuario_benjamin": "106653698",
+    "lista_altas": "901525788972",
+    "lista_altas_nombre": "00.01.01 · INBOX ACCIONES",
+    "altas_desde": "2026-09-22",
+    "umbral_confianza": 0.75,
+    "modelo": "claude-sonnet-4-5",
+    "tope_llamadas_dia": 200,
+    "dias_tarjeta_quieta": 14,
+    "karteileichen_escribe_en_clickup": false,
+    "_revision_karteileichen": "2026-10-04: decidir si la cesta 'paradas' va tambien como comentario en la tarjeta (lo veria Xavi)",
+    "juez": "api"
+  },
+  "timebox": {
+    "_nota": "Timeboxing (22/09/2026). Cada tarde se reservan hasta 3 bloques para el dia SIGUIENTE: la tarea mas importante y dos revisiones de 20 min de entregables en estado review. Se escribe SOLO en el calendario de IBN, con prefijo ⏳ y marcados como LIBRES.",
+    "activo": true,
+    "hora": 18,
+    "ventana": [
+      "09:00",
+      "18:30"
+    ],
+    "almuerzo": [
+      "14:00",
+      "15:00"
+    ],
+    "_almuerzo": "pon null para permitir bloques a la hora de comer",
+    "desplazamiento_min": 30,
+    "holgura_min": 10,
+    "revision_min": 20,
+    "mantener": true,
+    "margen_sustitucion_min": 30,
+    "_mantener": "17/11/2026: en cada pasada se quitan los bloques propios de tareas que ya no estan vivas y, si el hueco empieza dentro de >= margen_sustitucion_min, se pone en el mismo hueco la siguiente tarea. false = solo la planificacion de la tarde.",
+    "_hora": "18:00 y no 20:00 (22/09/2026): el Evening Brief corre a las 19:00 y prepara el dia siguiente. Si el timebox fuera despues, el brief no veria los bloques que el mismo dia habria que anunciar.",
+    "_ventana": "27/10/2026: 'ventana' es solo RESERVA por si falta jornada en config. La franja real del dia la da config.jornada(fecha)."
+  },
+  "mail_triage": {
+    "_nota": "Triaje de correo (21/09/2026). Cada correo que espera respuesta se juzga: si el CoS tiene con que responder -> borrador en Gmail; si no -> tarea que dice que falta. Nace del fallo del 21/09 (correo a Tania de Endesa redactado sin leer la transcripcion del 14/09 que el propio CoS tenia guardada).",
+    "simulacro": false,
+    "_simulacro": "En true NO escribe borradores: solo deja en 00_Global/MAIL_TRIAGE.md lo que HARIA. Pasado a false el 23/09/2026 por decision de Benjamin, junto con la regla nueva: nunca tarea, siempre borrador (completo o con huecos [FALTA: ...]).",
+    "max_por_pase": 8,
+    "dias_ventana": 7,
+    "umbral_confianza": 0.7,
+    "juez": "api",
+    "_juez": "02/10/2026: \"scan\" = el juicio lo hace la tarea programada Scan (suscripción) via MAIL_COLA_SCAN.json + scans/*_mail_veredictos.json. \"api\" = camino antiguo con la clave de Anthropic. 02/12/2026 (D7 paso 1): \"api\" = juez del programa nuevo (~/cos, claude -p con el credito de API del plan Max, tope 80 $/mes con escalera). Al tope o sin clave vuelve solo al Scan. Vuelta atras manual: poner \"scan\" aqui y en clickup.juez."
+  },
+  "jornada": {
+    "_nota": "Horario de Benjamin (27/10/2026). FUENTE UNICA: timebox.py y mail_triage.py lo leen via config.jornada(fecha). Claves 0=lunes ... 4=viernes; sabado/domingo sin entrada = sin jornada. Manda sobre timebox.ventana y sobre cualquier franja escrita en codigo.",
+    "dias": {
+      "0": [
+        "09:30",
+        "16:45"
+      ],
+      "1": [
+        "09:00",
+        "19:00"
+      ],
+      "2": [
+        "09:30",
+        "19:30"
+      ],
+      "3": [
+        "08:00",
+        "18:00"
+      ],
+      "4": [
+        "09:30",
+        "14:30"
+      ]
+    },
+    "viernes_largo": {
+      "_nota": "Viernes por defecto corto (Paloma trabaja). Largo SOLO si ese viernes hay un evento de dia completo en cualquier calendario cuyo titulo coincide con 'clave' (regex, sin distinguir mayusculas). Se lee de availability.json -> all_day_events.",
+      "ventana": [
+        "09:00",
+        "17:30"
+      ],
+      "clave": "paloma\\s+(libre|no\\s+trabaja)"
+    },
+    "almuerzo": [
+      "14:00",
+      "15:00"
+    ],
+    "_australia": "Regla del 08/10/2026 (sin cambio): con contacto en Australia la franja de mail_triage arranca a las 08:00 salvo lunes y miercoles. Se aplica como min(inicio de la jornada, 08:00)."
+  }
+}
