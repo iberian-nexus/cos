@@ -153,6 +153,28 @@ def _pruebas_diarias():
     return res
 
 
+def _copia_codigo():
+    """03/12/2026: historial de los scripts del sistema. Copia scripts/ a ~/cos/rail/scripts,
+    commit si cambio y push a github.com/iberian-nexus/cos (privado). Una vez al dia; si el
+    push falla (token caducado, sin red), queda en rojo ese dia."""
+    sello = os.path.expanduser("~/.aicos/copia_codigo_ultimo.json")
+    hoy = datetime.datetime.now().strftime("%Y-%m-%d")
+    try:
+        prev = json.load(open(sello))
+        if prev.get("dia") == hoy and prev.get("resultado", {}).get("ok"):
+            return prev["resultado"]
+    except Exception:
+        pass
+    codigo = os.path.expanduser("~/cos")
+    if codigo not in sys.path:
+        sys.path.insert(0, codigo)
+    from cos import copia_rail
+    r = copia_rail.publicar(codigo, os.path.join(AICOS_ROOT, "scripts"), fecha=hoy)
+    with open(sello, "w") as f:
+        json.dump({"dia": hoy, "resultado": r}, f)
+    return r
+
+
 # 02/12/2026 (franja de 10 min). launchd arranca el pipeline cada 10 min. Cada 30 min
 # toca una pasada COMPLETA, como siempre. Entre medias, de lunes a viernes de 08:00 a
 # 20:00, una pasada LIGERA: solo lo que acerca un borrador o una entrega a Benjamin.
@@ -259,7 +281,8 @@ def run():
         ("clickup_ingress", lambda: __import__("clickup_ingress").run()),
         ("espejo_clickup", lambda: _espejo_clickup()),
         ("limpieza_sombra", lambda: _limpieza_sombra()),
-        ("pruebas", lambda: _pruebas_diarias()),  # 02/12/2026 D7: las pruebas de ~/cos una vez al dia; en rojo sale en Hoy (requisito del Medico semanal)  # 02/12/2026 D4 en SOMBRA: informe de lo que se borraria, no borra  # 02/12/2026 D3 en SOMBRA: solo informe en 4_Maquina, una vez al dia  # ClickUp -> Tablero: lo que crea Xavier (20/09/2026)
+        ("pruebas", lambda: _pruebas_diarias()),
+        ("copia_codigo", lambda: _copia_codigo()),  # 03/12/2026: scripts/ a ~/cos/rail/scripts + commit + push a GitHub, una vez al dia  # 02/12/2026 D7: las pruebas de ~/cos una vez al dia; en rojo sale en Hoy (requisito del Medico semanal)  # 02/12/2026 D4 en SOMBRA: informe de lo que se borraria, no borra  # 02/12/2026 D3 en SOMBRA: solo informe en 4_Maquina, una vez al dia  # ClickUp -> Tablero: lo que crea Xavier (20/09/2026)
         ("clickup_sync", lambda: __import__("clickup_sync").run()),  # Tablero -> clickup_jobs/ (el puente que faltaba, 20/09/2026)
         ("clickup", lambda: __import__("clickup_push").run()),
         ("karteileichen", lambda: __import__("clickup_karteileichen").run()),  # 1x/dia: tarjetas que nadie toca (20/09/2026)
