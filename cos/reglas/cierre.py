@@ -9,10 +9,9 @@ un caso cada noche. Esta regla mira el VERBO de la tarea.
 Decision (funcion pura, sin ficheros ni red, para poder probarla):
   - Si la tarea pide algo de un tercero, decidir, coordinar, o tiene varias partes
     (recibir, pedir, esperar, aclarar, falta, constitucion, firmar...) -> "waiting".
-  - Si con tarjeta de ClickUp: solo cierra un verbo de envio puro (enviar, reenviar,
-    mandar, remitir, responder, contestar, entregar). Lo que ve Xavi exige el liston alto.
-  - Sin tarjeta: cierra tambien la produccion propia (crear, preparar, actualizar,
-    redactar, documento, lista, EJECUTAR:...).
+  - Con tarjeta de ClickUp: nunca cierra el rail; la cierra el Medico (04/12/2026, opcion A).
+  - Sin tarjeta: solo cierra un verbo de envio puro (enviar, reenviar, mandar, remitir,
+    responder, contestar, entregar). La produccion propia pasa a waiting (04/12/2026).
   - Lo que no se reconoce -> "waiting". Equivocarse hacia waiting cuesta un cierre manual;
     equivocarse hacia done es una tarea perdida.
 
@@ -63,10 +62,12 @@ def decidir(titulo, siguiente_accion="", tiene_clickup=False):
         return WAITING, "la siguiente accion anuncia una espera tras el envio"
     if _tiene(t, _ESPERA):
         return WAITING, "la tarea depende de un tercero o tiene varias partes"
+    if tiene_clickup:
+        # 04/12/2026 (Benjamin, opcion A de COS-20261201-S2): lo que ve Xavi no lo
+        #     cierra el rail. Una tarea con tarjeta solo la cierra el Medico por contexto.
+        return WAITING, "con tarjeta de ClickUp la cierra solo el Medico"
     if _tiene(t, _ENVIO):
         return DONE, "la tarea era enviar y el envio esta hecho"
-    if tiene_clickup:
-        return WAITING, "con tarjeta de ClickUp solo cierra un envio puro"
-    if t.strip().startswith("ejecutar") or _tiene(t, _PRODUCCION):
-        return DONE, "la tarea era producir y entregar algo propio"
-    return WAITING, "verbo no reconocido: mejor esperar que cerrar en falso"
+    # 04/12/2026 (opcion A): producir algo propio ya no cierra por un envio en el hilo.
+    #     El envio prueba que algo salio, no que fuera lo que pedia la tarea.
+    return WAITING, "el rail solo cierra tareas de envio; el resto lo confirma el Medico"

@@ -13,15 +13,10 @@ FALSOS = [
     ("Recibir de JI Asesores los justificantes de presentacion del T3 2026 (111 y 303) y archivarlos", "", False),
     ("Falta la factura del coche de alquiler de Bilbao (BSP AUTO, 36 EUR del 20/11)", "", False),
 ]
-SIGUEN_CERRANDO = [
-    ("Enviar deck de Ephemerall a Evie Networks", "", True),
-    ("3D Modular (Jose Juan Lavilla): entregar estimacion de coste por m2 para la unidad de Madrid", "", True),
-    ("Podcast Charge Point (FLEXECHARGE): enviar a Christophe 4-5 preguntas clave para la grabacion", "", True),
-    ("Robin Callegari: enviarle el modelo de NDA de Ephemerall", "", True),
-    ("Iberdrola/CT: reenviar a Jose Maria y Xavi el correo de Pablo (tabla de indemnizacion)", "", True),
-    ("EXECUTOR: lista de 20 empresas DACH (carga/energia, movilidad/automocion)", "", False),
-    ("Chargia para NetworkCore (Victor): documento sobre la plataforma WhatsApp para CPOs", "", False),
-    ("EJECUTAR: recuento de viviendas de obra nueva por debajo de 200.000 EUR en Malaga capital", "", False),
+SIGUEN_CERRANDO = [  # 04/12/2026, opcion A: solo envio puro y sin tarjeta
+    ("Robin Callegari: enviarle el modelo de NDA de Ephemerall", "", False),
+    ("Iberdrola/CT: reenviar a Jose Maria y Xavi el correo de Pablo (tabla de indemnizacion)", "", False),
+    ("Contestar a Olga sobre la factura de octubre", "", False),
 ]
 PASAN_A_WAITING = [  # legitimos en noviembre; ahora esperan al Medico o a Benjamin
     ("Aramark: business case de las 2 ubicaciones piloto, coordinar necesidades y estimar coste", "", False),
@@ -29,6 +24,14 @@ PASAN_A_WAITING = [  # legitimos en noviembre; ahora esperan al Medico o a Benja
     ("Actualizar presentacion ARAMARK con los comentarios de Xavi", "", True),
     ("3D Modular: llamada a Jose Juan Lavilla sobre la oferta SQ 26-417.01", "", True),
     ("Motivo de negocio de la traduccion jurada ES-GER de 206,91 EUR y duda de retencion", "", False),
+    # con tarjeta, aunque sea envio puro (04/12/2026)
+    ("Enviar deck de Ephemerall a Evie Networks", "", True),
+    ("3D Modular (Jose Juan Lavilla): entregar estimacion de coste por m2 para la unidad de Madrid", "", True),
+    ("Podcast Charge Point (FLEXECHARGE): enviar a Christophe 4-5 preguntas clave para la grabacion", "", True),
+    # produccion propia sin tarjeta (04/12/2026)
+    ("EXECUTOR: lista de 20 empresas DACH (carga/energia, movilidad/automocion)", "", False),
+    ("Chargia para NetworkCore (Victor): documento sobre la plataforma WhatsApp para CPOs", "", False),
+    ("EJECUTAR: recuento de viviendas de obra nueva por debajo de 200.000 EUR en Malaga capital", "", False),
 ]
 
 
@@ -55,9 +58,12 @@ class Reglas(unittest.TestCase):
         self.assertEqual(rc.decidir("ENVIAR la oferta a Wenea")[0], rc.DONE)
         self.assertEqual(rc.decidir("Recibir la factura de Olga")[0], rc.WAITING)
 
-    def test_clickup_no_cierra_produccion(self):
+    def test_clickup_nunca_cierra_el_rail(self):
         self.assertEqual(rc.decidir("Preparar el deck de Aramark", "", True)[0], rc.WAITING)
-        self.assertEqual(rc.decidir("Preparar el deck de Aramark", "", False)[0], rc.DONE)
+        self.assertEqual(rc.decidir("Enviar el deck a Aramark", "", True)[0], rc.WAITING)
+
+    def test_produccion_propia_espera(self):
+        self.assertEqual(rc.decidir("Preparar el deck de Aramark", "", False)[0], rc.WAITING)
 
     def test_desconocido_espera(self):
         self.assertEqual(rc.decidir("Oriteral y Mila")[0], rc.WAITING)
