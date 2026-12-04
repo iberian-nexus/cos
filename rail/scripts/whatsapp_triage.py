@@ -99,6 +99,8 @@ Reglas innegociables:
 - Es WhatsApp, no un correo: sin asunto, sin "Hola X," formal, sin firma, sin
   despedida. Frases cortas. La longitud y el tono de "como_escribe_benjamin"
   (lo que el propio Benjamin ha escrito en ESE chat) mandan sobre tu estilo.
+- "reglas_aprendidas" son correcciones que Benjamin hizo a propuestas anteriores:
+  aplicalas. "hechos_aprendidos" son datos que el escribio en este chat: no los contradigas.
 - Responde en el idioma del ultimo mensaje que le escriben.
 - Escribe como Benjamin: directo, cercano, sin relleno. Nada de "no es X,
   sino Y", nada de enumeraciones de tres, nada de cierres de poster.
@@ -304,6 +306,8 @@ def _dossier(jid, info, msgs, desde="", ya=None):
         "tipo_chat": info["tipo"],
         "conversacion": texto,
         "como_escribe_benjamin": ejemplos,
+        "reglas_aprendidas": aprendizaje_para(info["ws"], info["chat"])[0],
+        "hechos_aprendidos": aprendizaje_para(info["ws"], info["chat"])[1],
         "reuniones_relevantes": reuniones,
         "tareas_abiertas": tareas,
         "disponibilidad": huecos,
@@ -525,6 +529,7 @@ def _galaxia(estado, ahora):
                         "conversacion": [{"fecha": m.get("fecha"), "quien": m.get("quien"), "texto": m.get("texto")}
                                          for m in msgs[-20:]],
                         "reglas_galaxia": REGLAS_GALAXIA,
+                        "reglas_aprendidas": aprendizaje_para("WM", nombre)[0],
                         "nota": "Propon la respuesta de Benjamin por WhatsApp al ultimo mensaje del lead, "
                                 "con estas reglas. Lo que no sepas, como [FALTA: ...]."}}
         nuevos += 1
@@ -605,6 +610,147 @@ def _manuales(estado, chats, blancos, tels):
 
 def _n(s):
     return unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower().strip()
+
+
+# ------------------------------------------------------------------ aprender de lo enviado
+# 04/12/2026 (Benjamin, voz 03/12: "que aprenda de la diferencia entre el borrador y lo que
+# envio"). Igual que el correo: cuando una propuesta queda contestada, se busca lo que
+# Benjamin escribio de verdad en ese chat y, si difiere, el juez extrae reglas de forma y
+# hechos. Van a 00_Global/whatsapp_aprendizaje.jsonl (escritor unico: este modulo) y entran
+# en los dossiers siguientes del mismo ws.
+APRENDIZAJE_WA = os.path.join(GLOBAL, "whatsapp_aprendizaje.jsonl")
+MAX_APRENDER_WA = 5
+SISTEMA_APRENDER_WA = """Comparas la propuesta de WhatsApp que preparo el Chief of Staff con
+lo que Benjamin envio de verdad en ese chat. Extrae SOLO lo que se ve en lo enviado.
+- "estilo": reglas de FORMA que se ven en sus cambios (mas corto, sin saludo, tutea,
+  quita la pregunta final, no se presenta...). Instruccion corta y general. Maximo 3.
+- "hechos": datos o decisiones concretas que Benjamin escribio y no estaban en la
+  propuesta (fechas, cifras, quien hace que). Frase corta con el nombre de la persona.
+- Lo que depende de la agenda de ese dia NO es estilo: es un hecho con su fecha.
+Si lo enviado dice lo mismo con otras palabras, estilo vacio. Si no hay nada, listas vacias."""
+ESQUEMA_APRENDER_WA = """{"estilo": ["..."], "hechos": [{"hecho": "...", "sobre": "persona"}]}"""
+
+
+def _leer_aprendizaje_wa():
+    filas = []
+    try:
+        with open(APRENDIZAJE_WA, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                try:
+                    filas.append(json.loads(ln))
+                except Exception:
+                    pass
+    except FileNotFoundError:
+        pass
+    return filas[-600:]
+
+
+def aprendizaje_para(ws, chat, filas=None):
+    """(reglas de estilo del ws, hechos de este chat) para el dossier."""
+    filas = _leer_aprendizaje_wa() if filas is None else filas
+    estilo, hechos, vistos = [], [], set()
+    nc = _n(chat)
+    for f in reversed(filas):
+        if f.get("ws") != ws:
+            continue
+        t = (f.get("texto") or "").strip()
+        if not t or _n(t) in vistos:
+            continue
+        if f.get("tipo") == "estilo" and len(estilo) < 12:
+            estilo.append(t); vistos.add(_n(t))
+        elif f.get("tipo") == "hecho" and len(hechos) < 6 and nc and nc[:12] in _n(f.get("chat")):
+            hechos.append(t); vistos.add(_n(t))
+    return estilo, hechos
+
+
+def _enviado_tras(msgs, desde):
+    """Primeros mensajes de Benjamin despues de 'desde' (hasta 3 seguidos, 30 min)."""
+    out, t0 = [], None
+    for m in msgs:
+        if m["fecha"] <= desde:
+            continue
+        if not m["yo"]:
+            if out:
+                break
+            continue
+        if t0 and (m["fecha"] - t0).total_seconds() > 1800:
+            break
+        if not str(m.get("texto") or "").startswith("[sin texto"):
+            out.append(m["texto"]); t0 = t0 or m["fecha"]
+        if len(out) >= 3:
+            break
+    return "\n".join(out).strip()
+
+
+def _msgs_galaxia(jid):
+    try:
+        g = json.load(open(GALAXIA, encoding="utf-8"))
+    except Exception:
+        return []
+    lead = jid.split(":", 1)[1] if ":" in jid else jid
+    for L in g.get("leads") or []:
+        if str(L.get("lead")) == lead:
+            out = []
+            for m in L.get("mensajes") or []:
+                try:
+                    f = datetime.fromisoformat(str(m.get("fecha"))).replace(tzinfo=None)
+                except Exception:
+                    continue
+                out.append({"yo": m.get("quien") == "Benjamin", "fecha": f, "texto": m.get("texto") or ""})
+            return out
+    return []
+
+
+def _aprender(estado, chats, ahora=None):
+    """Compara propuestas contestadas con lo enviado. Devuelve cuantas aprendio."""
+    ahora = ahora or datetime.now()
+    hechas = 0
+    for k, j in list(estado.get("juicios", {}).items()):
+        if hechas >= MAX_APRENDER_WA:
+            break
+        if not j.get("respondido") or j.get("aprendido") or j.get("retirada") or not j.get("borrador"):
+            continue
+        try:
+            desde = datetime.fromisoformat(j.get("creado") or j.get("aplicado"))
+        except Exception:
+            j["aprendido"] = "sin_fecha"; continue
+        jid = j.get("jid") or ""
+        msgs = _msgs_galaxia(jid) if jid.startswith("g31:") else (chats.get(jid) or [])
+        enviado = _enviado_tras(msgs, desde)
+        if not enviado:
+            if (ahora - desde).days >= 3:
+                j["aprendido"] = "sin_envio"
+            continue
+        if re.sub(r"[\W_]+", " ", _n(enviado)).strip() == re.sub(r"[\W_]+", " ", _n(j["borrador"])).strip():
+            j["aprendido"] = "igual"; continue
+        # 04/12: lo primero que escribe despues puede ser de otro tema ("No, nada" a Xavi).
+        # Sin palabras en comun con la propuesta no se compara: aprenderia ruido.
+        comunes = set(re.findall(r"[a-z]{4,}", _n(enviado))) & set(re.findall(r"[a-z]{4,}", _n(j["borrador"])))
+        if not comunes:
+            j["aprendido"] = "otro_tema"; continue
+        try:
+            import llm
+            if not llm.disponible() or llm.presupuesto_restante() <= 5:
+                break
+            dato, err = llm.preguntar_json(SISTEMA_APRENDER_WA, json.dumps(
+                {"chat": j.get("chat"), "ws": j.get("ws"), "propuesta": j["borrador"], "enviado": enviado},
+                ensure_ascii=False), esquema_pista=ESQUEMA_APRENDER_WA, proposito="whatsapp_aprender")
+        except Exception as e:
+            log("whatsapp_triage aprender: %s" % e); break
+        if err or not isinstance(dato, dict):
+            continue
+        filas = [{"tipo": "estilo", "texto": t} for t in (dato.get("estilo") or [])[:3] if str(t).strip()]
+        filas += [{"tipo": "hecho", "texto": h.get("hecho"), "sobre": h.get("sobre")}
+                  for h in (dato.get("hechos") or [])[:4] if isinstance(h, dict) and h.get("hecho")]
+        if filas:
+            with open(APRENDIZAJE_WA, "a", encoding="utf-8") as f:
+                for x in filas:
+                    x.update({"fecha": ahora.strftime("%Y-%m-%d"), "ws": j.get("ws"), "chat": j.get("chat"),
+                              "fuente": "WhatsApp %s" % k})
+                    f.write(json.dumps(x, ensure_ascii=False) + "\n")
+        j["aprendido"] = "si" if filas else "nada"
+        hechas += 1
+    return hechas
 
 
 def _aplicar(estado, ver, tels):
@@ -793,6 +939,14 @@ def run():
                 _manuales(estado, chats, blancos, tels)
             except Exception as e:
                 log("whatsapp_triage: propuestas dictadas no revisadas (%s)" % e)
+
+            # 2a-ter) 04/12/2026: aprender de lo que Benjamin envio frente a la propuesta
+            try:
+                n_ap = _aprender(estado, chats)
+                if n_ap:
+                    log("whatsapp_triage: %d propuesta(s) comparadas con lo enviado" % n_ap)
+            except Exception as e:
+                log("whatsapp_triage: aprender fallo (%s)" % e)
 
             # 2b) 02/12/2026 (D7): juez por API en esta misma pasada. Al tope o sin juez,
             #     lo que queda en cola lo juzga el Scan como antes.

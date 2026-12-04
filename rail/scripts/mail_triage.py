@@ -209,14 +209,29 @@ def _header(headers, name):
     return next((h["value"] for h in headers if h["name"].lower() == name.lower()), "")
 
 
-def _cuerpo(payload):
+def _cuerpo_plano(payload):
     if payload.get("mimeType") == "text/plain" and payload.get("body", {}).get("data"):
         return base64.urlsafe_b64decode(payload["body"]["data"]).decode("utf-8", "replace")
     for part in payload.get("parts", []) or []:
-        t = _cuerpo(part)
+        t = _cuerpo_plano(part)
         if t:
             return t
     return ""
+
+
+def _cuerpo(payload):
+    """04/12/2026: los correos que solo traen HTML (Outlook, muchos de WM) llegaban al juez
+    VACIOS: el borrador a Victor (NetworkCore) salio con «su correo llegó vacío» cuando
+    proponia llamada el miercoles 9 a las 10:30. mail_digest ya caia a HTML desde el 14/10
+    (COS-20261014-S3); aqui faltaba. Misma funcion que el digest."""
+    t = _cuerpo_plano(payload)
+    if t.strip():
+        return t
+    try:
+        from mail_digest import _html_text
+        return _html_text(payload) or ""
+    except Exception:
+        return ""
 
 
 def _sin_citas(texto):
@@ -252,6 +267,36 @@ def _entidad_del_correo(remitente, asunto, entidades, ws):
             if not mejor or len(clave) > len(_norm(mejor.get("nombre") or "")):
                 mejor = e
     return mejor
+
+
+def _whatsapp_con(ws, terminos, max_chats=2, max_lineas=15):
+    """04/12/2026: el juez de correo no veia los WhatsApp. Si el interlocutor o su entidad
+    tienen chat en la lista blanca del MISMO ws (S4), van sus ultimas lineas al dossier.
+    Fuente: WS_*/whatsapp_conversaciones.md (lo escribe cos whatsapp)."""
+    carpeta = {"EPH": "WS_Ephemerall", "WM": "WS_WhyMalaga", "NEX": "WS_IberianNexus"}.get(ws)
+    if not carpeta:
+        return []
+    ruta = os.path.join(AICOS_ROOT, carpeta, "whatsapp_conversaciones.md")
+    try:
+        txt = open(ruta, encoding="utf-8").read()
+    except Exception:
+        return []
+    agujas = []
+    for t in terminos:
+        for w in re.findall(r"[a-z0-9]{4,}", _norm(t or "")):
+            if w not in ("info", "contacto", "hola", "admin", "gmail", "group", "grupo"):
+                agujas.append(w)
+    if not agujas:
+        return []
+    out = []
+    for bloque in txt.split("\n## ")[1:]:
+        titulo, _, cuerpo = bloque.partition("\n")
+        if any(a in _norm(titulo) for a in agujas):
+            lineas = [l[2:] for l in cuerpo.splitlines() if l.startswith("- ")]
+            out.append({"chat": titulo.strip(), "ultimas": lineas[-max_lineas:]})
+            if len(out) >= max_chats:
+                break
+    return out
 
 
 def _reuniones_relevantes(terminos):
@@ -749,6 +794,9 @@ Reglas innegociables:
   nombras los ficheros o mensajes concretos de donde sale.
 - "suficiente" es true solo si el borrador no tiene ningun [FALTA: ...].
 - Si lo acordado en una reunion contradice lo que parece logico, manda la reunion.
+- "whatsapp_con_interlocutor" es lo ultimo hablado por WhatsApp con esa persona o su
+  empresa. Puede ser mas reciente que el correo: si ya se acordo algo alli, no lo
+  vuelvas a preguntar ni lo contradigas.
 - Si el correo pide una reunion o fechas: la reunion dura 60 min por defecto, o
   30 si el correo lo sugiere (llamada corta, presentacion rapida). Propon 3-4
   VENTANAS de "disponibilidad" en dias distintos y ofrece cada una ENTERA para
@@ -937,6 +985,7 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
             "reuniones": _reuniones_relevantes(terminos),
             "tareas_abiertas": _tareas_abiertas(tareas, ws, terminos),
             "correos_previos": _correos_previos(_correo_de(m.get("from", "")), m["thread_id"]),
+            "whatsapp_con_interlocutor": _whatsapp_con(ws, terminos),
             "disponibilidad": huecos,
         }
         zona = _zona_contacto(m.get("from", ""), m.get("date", ""))

@@ -99,6 +99,24 @@ def _espejo_clickup():
     return r
 
 
+def _latidos():
+    """04/12/2026 (COS-20261201-S4, COS-20261113-L2): latidos.py mide por SALIDA si cada
+    tarea programada dejo su huella a tiempo (tabla F2 del inventario) y escribe
+    00_Global/latidos.json. El Medico lo lee en vez de list_triggers. Un vencido no pone
+    la etapa en rojo: es una senal para el Medico, no un fallo del raíl."""
+    import latidos
+    rc = latidos.main([])
+    try:
+        with open(os.path.join(AICOS_ROOT, "00_Global", "latidos.json")) as fh:
+            d = json.load(fh)
+    except Exception:
+        d = {}
+    r = {"ok": rc == 0, "resumen": d.get("resumen"), "vencidos": d.get("vencidos")}
+    if d.get("aviso"):
+        r["aviso"] = d["aviso"]
+    return r
+
+
 def _limpieza_sombra():
     """D4 en sombra (02/12/2026): 4_Maquina/limpieza_sombra.{json,md}. No borra nada. Una vez al dia."""
     sello = os.path.expanduser("~/.aicos/limpieza_sombra_ultimo.txt")
@@ -271,7 +289,8 @@ def run():
         ("compactar", lambda: __import__("compactar_todo").run()),
         ("timebox", lambda: __import__("timebox").run()),  # por la tarde: 3 bloques para el dia siguiente (22/09/2026)  # 1x/dia: lo cerrado sale del fichero caliente (21/09/2026)
         ("limitaciones", lambda: __import__("limitaciones_merge").run()),  # fusiona los *_limitaciones_*.jsonl sueltos en limitaciones.jsonl (unico escritor)
-        ("inventario_scripts", lambda: __import__("inventario_scripts").run()),  # 09/11/2026 (auditoria oct. P5, L19): falla si un .py de scripts/ no tiene linea en el inventario vigente
+        ("inventario_scripts", lambda: __import__("inventario_scripts").run()),
+        ("latidos", lambda: _latidos()),  # 04/12/2026 (S4): huella de cada tarea programada contra F2 -> 00_Global/latidos.json  # 09/11/2026 (auditoria oct. P5, L19): falla si un .py de scripts/ no tiene linea en el inventario vigente
         ("notas_gemini", lambda: __import__("notas_gemini").run()),  # correos de Gemini (Meet) -> reuniones/entrada (29/09/2026)
         ("reuniones", lambda: __import__("reuniones_transcribe").run()),  # transcripcion local de audios en 00_Global/reuniones/entrada
         ("estrategia", lambda: __import__("estrategia_estado").run()),

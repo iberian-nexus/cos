@@ -830,6 +830,47 @@ def _autocierre_evidencia(tasks_by_id, st):
     return len(cerrar)
 
 
+FRIST_COS_DIAS = 7
+
+
+def _frist_cos(tasks_by_id, st):
+    """04/12/2026 (Benjamin, opcion A de COS-20261201-S6): una tarea next/review sin
+    deadline no sale nunca en /siguiente-tarea-cos. El rail le pone hoy + 7 (dia
+    laborable) y lo marca en nota_cos para que se vea y se pueda corregir.
+    No toca tareas con tarjeta de ClickUp: su fecha manda en ClickUp (D3).
+    Dedup por state: una tarea recibe la frist una sola vez; si Benjamin la borra,
+    no se vuelve a poner. Devuelve n tareas."""
+    ya = set(st.get("frist_cos", []))
+    hoy = datetime.date.today()
+    d = hoy + datetime.timedelta(days=FRIST_COS_DIAS)
+    while d.weekday() >= 5:
+        d += datetime.timedelta(days=1)
+    ops, ids = [], []
+    for tid, t in tasks_by_id.items():
+        if not tid or tid in ya or t.get("clickup_id"):
+            continue
+        if t.get("estado") not in ("next", "review") or str(t.get("deadline") or "").strip():
+            continue
+        marca = "[%s] Frist puesta por el CoS (%d dias): llego sin fecha." % (hoy.strftime("%d/%m"), FRIST_COS_DIAS)
+        nota = marca + ((" || " + t["nota_cos"]) if t.get("nota_cos") else "")
+        ops.append({"op": "update", "task": {"id": tid, "deadline": d.isoformat(),
+                    "frist_auto": True, "nota_cos": nota}})
+        ids.append(tid)
+    if not ops:
+        return 0
+    ts = datetime.datetime.now()
+    fn = os.path.join(DELTAS, ts.strftime("%Y%m%d_%H%M%S_frist_cos.json"))
+    try:
+        with open(fn, "w") as f:
+            json.dump({"generado": ts.isoformat(timespec="seconds"), "source": "frist_cos",
+                       "ops": ops}, f, ensure_ascii=False, indent=1)
+        st["frist_cos"] = sorted(ya | set(ids))
+        log("tablero: frist del CoS (%s) a %d tarea(s) sin fecha: %s" % (d.isoformat(), len(ids), ", ".join(ids)))
+    except Exception as e:
+        log("tablero: no pude emitir delta de frist del CoS (%s)" % e)
+        return 0
+    return len(ids)
+
 def _capturar_acciones_cola(tasks_by_id):
     """LEER ANTES DE SOBRESCRIBIR. Hoja `Cola`, columna A:
         X   -> cerrar la tarea
@@ -1320,6 +1361,10 @@ def write_board(force=False):
     _avisos_desc, _n_desc, _n_dec = _capturar_acciones_hoy(st, _tbid0)
     _n_cola = _capturar_acciones_cola(_tbid0)
     _n_auto = _autocierre_evidencia(_tbid0, st)
+    try:
+        _n_auto += _frist_cos(_tbid0, st)
+    except Exception as _e:
+        log("tablero: frist del CoS fallo (%s)" % _e)
     _save_state(st)  # persistir dedup/descartes aunque salgamos temprano
     if _n_cierres or _n_desc or _n_dec or _n_cola or _n_auto:
         force = True
