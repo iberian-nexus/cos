@@ -269,7 +269,9 @@ def _receta_sin_red(comp, err, cfg):
     """18/10/2026 (Medico): el Mac sin red/DNS (Power Nap, wifi caida). Todas las etapas
     con red fallan a la vez con el mismo error; no es un token ni un script roto."""
     if not re.search(r"nodename nor servname|NameResolutionError|Temporary failure in name resolution|"
-                     r"Name or service not known|Network is unreachable|getaddrinfo failed", err, re.I):
+                     r"Name or service not known|Network is unreachable|getaddrinfo failed|"
+                     # 06/12/2026 (Medico): git y conexiones que caducan sin red salian 'sin receta'
+                     r"Could not resolve host|Failed to establish a new connection|\[Errno (?:50|51|60|65)\]", err, re.I):
         return None
     return {"titulo": "El Mac no tenía red (DNS)",
             "linea": "el Mac estaba sin internet (DNS) → nada que arreglar en el CoS; se apaga solo con la próxima pasada con red",
@@ -574,7 +576,9 @@ def _vigilancia(ahora):
         malo = []
         if bl and con < 0.8 * len(bl):
             malo.append("solo %d de %d bloques con título" % (con, len(bl)))
-        if h is not None and h > HORAS_CALENDARIO and not (vac and not _en_pipeline()):
+        # 06/12/2026 (Medico): en viaje/vacaciones el Mac corre a ratos; la edad del export
+        # mide el hueco entre pasadas, no un fallo (L27). Si calendar falla, sale por su etapa.
+        if h is not None and h > HORAS_CALENDARIO and not vac:
             malo.append("export de hace %.1f h" % h)
         if malo:
             items.append(_item("vigilancia", "Calendario en sqlite_fallback y degradado",
