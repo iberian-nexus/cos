@@ -234,14 +234,27 @@ def _cuerpo(payload):
         return ""
 
 
+# Cabecera de cita ("El vie, 4 dic 2026 a las 17:11, X (<x@y>) escribió:"), que Gmail parte
+# en hasta 4 lineas: fecha con cifra cerca del inicio y el verbo con sus dos puntos.
+_CABECERA_CITA = re.compile(
+    r"^\s*(?:El|On|Am)\s(?=.{0,30}\d)(?:.{3,300}?\b(?:escribi[oó]|wrote)\s*:"
+    r"|.{3,120}?\bschrieb\b.{0,200}?:)", re.I)
+
+
 def _sin_citas(texto):
     """Quita las lineas citadas y las firmas largas: el modelo no necesita leer
     tres veces el mismo hilo, y cada repeticion se paga en tokens."""
     fuera = []
-    for ln in (texto or "").splitlines():
+    lineas = (texto or "").splitlines()
+    for i, ln in enumerate(lineas):
         if ln.strip().startswith(">"):
             continue
-        if re.match(r"^\s*(El |On |Am |De:|From:|Enviado desde|Sent from)", ln):
+        if re.match(r"^\s*(De:|From:|Enviado desde|Sent from)", ln):
+            break
+        # 07/12/2026 (Medico): "El ", "On " y "Am " solo cortan si abren una cabecera de
+        # cita. Antes "El objetivo del Business Case es..." (Xavi, 04/12) cortaba el correo
+        # y el borrador le decia que habia llegado incompleto.
+        if re.match(r"^\s*(El|On|Am)\s", ln) and _CABECERA_CITA.match(" ".join(lineas[i:i + 4])):
             break
         fuera.append(ln)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(fuera)).strip()
@@ -400,9 +413,12 @@ def _hilo(svc, thread_id, mi_correo):
         hh = m.get("payload", {}).get("headers", [])
         de = _header(hh, "From")
         mio = mi_correo.lower() in de.lower()
+        texto = _sin_citas(_cuerpo(m.get("payload", {})))
+        if len(texto) > CHARS_HILO:   # 07/12/2026 (Medico): el corte se dice, no es del correo
+            texto = texto[:CHARS_HILO] + ("\n[... recortado por el CoS; a Benjamin le llego "
+                                          "entero: no pidas que lo reenvien]")
         mensajes.append({"de": de, "fecha": _header(hh, "Date"),
-                         "mio": mio,
-                         "texto": _sin_citas(_cuerpo(m.get("payload", {})))[:CHARS_HILO]})
+                         "mio": mio, "texto": texto})
         ultimo_mio = mio
         if not mio:
             mid = _header(hh, "Message-ID")
