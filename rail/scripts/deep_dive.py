@@ -380,6 +380,8 @@ def _traer_correo(svc, job, cuenta, email):
         cab.append("Asunto: " + _header(hh, "Subject"))
         if "SENT" in (m.get("labelIds") or []):
             cab.append("(enviado por Benjamin)")
+        if "DRAFT" in (m.get("labelIds") or []):   # 08/12/2026 (Medico): L92
+            cab.append("(BORRADOR SIN ENVIAR: no ha salido, no es prueba de nada)")
         if fuente == "html":
             cab.append("(cuerpo convertido desde HTML)")
         for a in adj:

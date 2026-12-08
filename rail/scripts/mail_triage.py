@@ -404,6 +404,22 @@ def _correos_previos(interlocutor, thread_id):
     return filas[-6:]
 
 
+# 08/12/2026 (Medico): el borrador va solo al remitente. El de Compass (04/12) saludaba a
+# Ivan y solo iba a Xavi. No se añade a nadie en copia: se avisa en el bloque de arriba.
+_OTROS = {}   # thread_id -> direcciones del ultimo entrante que no son el remitente ni tu
+
+
+def _otros_destinatarios(hh, mi_correo):
+    fuera = {mi_correo.lower(), _correo_de(_header(hh, "From")).lower()}
+    otros = []
+    for _, d in _eu.getaddresses([_header(hh, "To"), _header(hh, "Cc")]):
+        d = (d or "").strip().lower()
+        if "@" in d and d not in fuera:
+            fuera.add(d)
+            otros.append(d)
+    return otros
+
+
 def _hilo(svc, thread_id, mi_correo):
     """El hilo completo, en orden, sin citas. Devuelve (mensajes, ultimo_es_mio,
     message_id_del_ultimo_entrante)."""
@@ -413,6 +429,12 @@ def _hilo(svc, thread_id, mi_correo):
         hh = m.get("payload", {}).get("headers", [])
         de = _header(hh, "From")
         mio = mi_correo.lower() in de.lower()
+        if "DRAFT" in (m.get("labelIds") or []):
+            # 08/12/2026 (Medico): threads.get trae tambien los borradores. El juez los leia
+            # como enviados (CARTS 07/12: citaba un «correo enviado» que no habia salido).
+            # No entran en el dossier; si es lo ultimo del hilo, sigue contando como tuyo.
+            ultimo_mio = mio
+            continue
         texto = _sin_citas(_cuerpo(m.get("payload", {})))
         if len(texto) > CHARS_HILO:   # 07/12/2026 (Medico): el corte se dice, no es del correo
             texto = texto[:CHARS_HILO] + ("\n[... recortado por el CoS; a Benjamin le llego "
@@ -423,6 +445,7 @@ def _hilo(svc, thread_id, mi_correo):
         if not mio:
             mid = _header(hh, "Message-ID")
             ref = _header(hh, "References")
+            _OTROS[thread_id] = _otros_destinatarios(hh, mi_correo)
     return mensajes, ultimo_mio, mid, ref
 
 
@@ -874,6 +897,10 @@ def _crear_borrador(svc, thread_id, para, asunto, cuerpo, fuentes, in_reply_to, 
     if faltan:
         cabeza += "\nFalta: " + "; ".join(faltan)
     cabeza += "\nFuentes usadas: " + ("; ".join(fuentes) or "—")
+    otros = [o for o in _OTROS.get(thread_id) or [] if o != (para or "").lower()]
+    if otros:
+        cabeza += "\nVa solo a %s. En el último correo estaban también: %s%s" % (
+            para, ", ".join(otros[:6]), " y %d más" % (len(otros) - 6) if len(otros) > 6 else "")
     cabeza += "\n" + RAYA
     # 24/09: HTML + firma de la cuenta. En text/plain Gmail cortaba las lineas
     # a ~70 caracteres al enviar (ver borrador_mime.py).
