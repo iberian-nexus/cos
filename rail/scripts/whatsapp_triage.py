@@ -455,10 +455,57 @@ def borradores_vivos():
     except Exception:
         return []
     lim = (datetime.now() - timedelta(days=DIAS_INFORME)).strftime("%Y-%m-%d")
-    out = [j for j in (est.get("juicios") or {}).values()
-           if j.get("dia", "") >= lim and j.get("requiere_respuesta") and not j.get("respondido")]
+    out = [dict(j, clave=j.get("clave") or c) for c, j in (est.get("juicios") or {}).items()
+           if j.get("dia", "") >= lim and j.get("requiere_respuesta") and not j.get("respondido")
+           and not j.get("retirada")]
     out.sort(key=lambda j: j.get("aplicado", ""), reverse=True)
     return out
+
+
+# 09/12/2026 (Benjamin: "un boton para desestimarlo desde el tablero"): la X de la columna
+# "Desestimar" de la pestaña WhatsApp llega aqui con la clave de la propuesta.
+def retirar(claves):
+    """Marca como desestimadas (no contestadas) las propuestas con esas claves. Devuelve cuantas."""
+    claves = set(c for c in claves if c)
+    if not claves:
+        return 0
+    n = 0
+    with Cerrojo("whatsapp_triage"):
+        estado, _ = leer_estado(ESTADO)
+        for c, j in (estado.get("juicios") or {}).items():
+            if (c in claves or j.get("clave") in claves) and not j.get("retirada"):
+                j["retirada"] = datetime.now().isoformat(timespec="seconds")
+                n += 1
+        if n:
+            escribir_json(ESTADO, estado)
+    return n
+
+
+def _historial_benjamin(lead, desde):
+    """09/12/2026: True si el Historial del Excel de Galaxia tiene una fila de Benjamin para ese lead,
+    por WhatsApp, mensaje o Idealista, con fecha igual o posterior al dia de la propuesta.
+    Cubre lo que el sistema no puede ver (Idealista, WhatsApp del movil sin sincronizar)."""
+    try:
+        import galaxia_whatsapp as gw
+        from openpyxl import load_workbook
+        wb = load_workbook(gw._excel(), read_only=True, data_only=True)
+        ws = wb["Historial"]
+        ok = False
+        for r in ws.iter_rows(min_row=2, values_only=True):
+            if not r or str(r[1] or "").strip() != lead:
+                continue
+            quien = _n(r[4]); canal = _n(r[3])
+            if "benjamin" not in quien or not re.search(r"whatsapp|mensaje|idealista|wa\b", canal):
+                continue
+            f = r[0]
+            if hasattr(f, "date") and f.date() >= desde.date():
+                ok = True
+                break
+        wb.close()
+        return ok
+    except Exception as e:
+        log("whatsapp_triage: Historial no leido (%s)" % e)
+        return False
 
 
 # ------------------------------------------------------------------ entrada
@@ -536,6 +583,50 @@ def _galaxia(estado, ahora):
     return nuevos
 
 
+# 09/12/2026 (Benjamin: "no venia ninguna propuesta de WhatsApp" para dos leads nuevos de Idealista).
+# Un lead nuevo sin chat de WhatsApp no tenia ninguna propuesta: el juez solo responde a chats que
+# existen. Ahora, para cada lead en estado Nuevo o Contactado, con telefono valido, sin chat y con
+# primer contacto de los ultimos 7 dias, sale en la pestaña WhatsApp el primer mensaje (el texto
+# "si no contesta" de la llamada). Texto fijo, sin juez: no gasta API. Nunca se envia. Cuando
+# Benjamin escribe en ese chat, _manuales() la da por contestada.
+def _primer_whatsapp(estado, ahora):
+    try:
+        g = json.load(open(GALAXIA, encoding="utf-8"))
+    except Exception:
+        return 0
+    lim = (ahora - timedelta(days=7)).strftime("%Y-%m-%d")
+    n = 0
+    for f in g.get("fallos") or []:
+        if f.get("motivo") != "sin chat":
+            continue
+        est = _n(f.get("estado"))
+        if est not in ("nuevo", "contactado") or (f.get("primer_contacto") or "") < lim:
+            continue
+        tel = _tel_es(f.get("telefono"))
+        if not tel:
+            continue
+        clave = "g31-primero:%s" % f.get("lead")
+        if clave in estado["juicios"]:
+            continue
+        if n >= 3:
+            break
+        nombre = str(f.get("nombre") or "").strip()
+        pila = nombre.split()[0] if nombre else ""
+        texto = ("Hola%s, soy Benjamin, de Why Malaga. Te he llamado por tu mensaje en Idealista sobre "
+                 "la promoción de Puerto de la Torre. Llámame cuando puedas o dime a qué hora te va bien "
+                 "y te llamo yo.") % ((" " + pila) if pila else "")
+        estado["juicios"][clave] = {
+            "clave": clave, "jid": "", "manual": True, "para": nombre,
+            "chat": "%s (+%s)" % (nombre or f.get("lead"), tel), "ws": "WM", "telefono": tel,
+            "borrador": texto, "requiere_respuesta": True,
+            "por_que": "Lead nuevo de Idealista sin chat de WhatsApp (%s). Para después de llamar, si no contesta." % f.get("lead"),
+            "dia": ahora.strftime("%Y-%m-%d"), "aplicado": ahora.isoformat(timespec="seconds"),
+            "creado": ahora.isoformat(timespec="seconds"),
+            "ultimo_fecha": ahora.strftime("%d/%m %H:%M"), "juez": "regla"}
+        n += 1
+    return n
+
+
 # ------------------------------------------------------------------ propuestas dictadas
 # 03/12/2026 (Benjamin, voz): "quiero poder pedir por voz un WhatsApp nuevo y que acabe en el
 # Tablero". La sesion (con o sin Mac) deja en todo_deltas/remotos/ un JSON
@@ -606,6 +697,9 @@ def _manuales(estado, chats, blancos, tels):
             continue
         if any(m["yo"] and m["fecha"] > creado for m in msgs):
             j["respondido"] = True
+        elif str(j.get("clave") or "").startswith("g31-primero:") and \
+                _historial_benjamin(str(j["clave"]).split(":", 1)[1], creado):
+            j["respondido"] = True          # 09/12/2026: lo anotado en el Historial tambien cuenta
 
 
 def _n(s):
@@ -933,6 +1027,12 @@ def run():
                 nuevos += _galaxia(estado, ahora)
             except Exception as e:
                 log("whatsapp_triage: leads de Galaxia no leidos (%s)" % e)
+
+            # 2a-ter) 09/12/2026: primer WhatsApp de los leads nuevos sin chat
+            try:
+                nuevos += _primer_whatsapp(estado, ahora)
+            except Exception as e:
+                log("whatsapp_triage: primer WhatsApp de leads no preparado (%s)" % e)
 
             # 2a-bis) 03/12/2026: propuestas dictadas por voz o chat (telefono y si ya se envio)
             try:

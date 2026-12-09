@@ -282,6 +282,10 @@ def _consolidar_hoy(base):
     G = os.path.join(AICOS_ROOT, "00_Global")
     canon = os.path.join(G, base + ".json")
     cands = [p for p in glob.glob(os.path.join(G, base + "*.json"))]
+    # 09/12/2026 (Medico): el Scan del 08/12 creo '20261208_1253_hoy_scan.json' (y antes el
+    # 27/10 y el 05/11). Sin esto la pasada no llega a Hoy y latidos da el Scan por vencido.
+    cands += [p for p in glob.glob(os.path.join(G, "*_" + base + ".json"))
+              if _re.match(r"\d{8}_\d{4}_" + _re.escape(base) + r"\.json$", os.path.basename(p))]
     if not cands:
         return None
 
@@ -1245,6 +1249,31 @@ def _capturar_acciones_hoy(st, tasks_by_id):
     return set(desc.keys()), nuevos, len(decisiones) + len(cerrar)
 
 
+def _capturar_whatsapp_desestimadas():
+    """09/12/2026 (Benjamin): una X en la columna F ('Desestimar') de la pestaña WhatsApp retira esa
+    propuesta. La clave va en la columna G. LEER ANTES DE SOBRESCRIBIR, como las demas capturas."""
+    from openpyxl import load_workbook
+    if not os.path.exists(BOARD):
+        return 0
+    claves = []
+    wb = load_workbook(BOARD, read_only=True, data_only=True)
+    try:
+        if "💬 WhatsApp" in wb.sheetnames:
+            for r in wb["💬 WhatsApp"].iter_rows(min_row=3, values_only=True):
+                r = list(r) + [None] * 7
+                if str(r[5] or "").strip().lower() in MARKS_DONE and r[6]:
+                    claves.append(str(r[6]).strip())
+    finally:
+        wb.close()
+    if not claves:
+        return 0
+    import whatsapp_triage as _wt
+    n = _wt.retirar(claves)
+    if n:
+        log("tablero: %d propuesta(s) de WhatsApp desestimadas con X" % n)
+    return n
+
+
 def _capturar_cierres_tablero(tasks_by_id, st):
     """LEER ANTES DE SOBRESCRIBIR (decision Benjamin 13/08): Benjamin puede cerrar una tarea
     poniendo una X en la columna 'Cerrar (X)' del propio Tablero, sin ir a Entrada_CoS. Aqui,
@@ -1359,6 +1388,10 @@ def write_board(force=False):
     _tbid0 = {t.get("id"): t for t in _m0.get("tasks", [])}
     _pend_cierre, _n_cierres = _capturar_cierres_tablero(_tbid0, st)
     _avisos_desc, _n_desc, _n_dec = _capturar_acciones_hoy(st, _tbid0)
+    try:
+        _capturar_whatsapp_desestimadas()
+    except Exception as _e:
+        log("tablero: desestimar WhatsApp fallo (%s)" % _e)
     _n_cola = _capturar_acciones_cola(_tbid0)
     _n_auto = _autocierre_evidencia(_tbid0, st)
     try:
@@ -2060,7 +2093,7 @@ def write_board(force=False):
     _w("• En la pestaña Hoy, columna C: X = cerrar/descartar · OK = apruebo, hazlo · NO = rechazo.", body)
     _w("  En «Pendiente de ti» la X cierra la tarea; en los avisos solo quita la línea (7 días).", body)
     _w("• Que el CoS desarrolle una tarea ya: dilo en un chat; su siguiente acción empezará por «EJECUTAR:» y el Executor la toma.", body)
-    _w("• Pestaña WhatsApp: propuestas de respuesta a los chats de la lista blanca y a los leads de Galaxia 31. El botón abre el chat con el texto escrito; tú decides si lo envías. Cuando contestas, la fila desaparece.", body)
+    _w("• Pestaña WhatsApp: propuestas de respuesta a los chats de la lista blanca y a los leads de Galaxia 31. El botón abre el chat con el texto escrito; tú decides si lo envías. Cuando contestas (o lo anotas en el Historial), la fila desaparece. Para descartarla sin contestar, pon una X en «Desestimar (X)».", body)
     _w("• LIBERAR palabra del filtro S4 (falso positivo que retiene un entregable): en A escribe LIBERAR-S4 y en C las palabras separadas por comas (respeta multi-palabra, p.ej. \"Casa Padel\"). Es determinista, no pasa por el LLM: esas palabras dejan de bloquear y el retenido afectado sale en la siguiente pasada. Mira qué palabras retienen cada entregable en la hoja \"🩺 Salud\".", body)
     # ===== Tab 💬 WHATSAPP (02/12/2026, prueba pedida por Benjamin) =====
     # Una fila por propuesta de respuesta, con un enlace que abre el chat con el texto
@@ -2072,8 +2105,8 @@ def write_board(force=False):
         wws.cell(row=1, column=1, value="WHATSAPP · propuestas de respuesta · el enlace abre el chat con el texto escrito, "
                  "sin enviarlo · generado %s" % datetime.datetime.now().strftime("%d/%m %H:%M")
                  ).font = Font(name="Arial", bold=True, size=11, color="1A1A2E")
-        for c, (h, w) in enumerate(zip(["Chat", "WS", "Último mensaje", "Propuesta", "Abrir en WhatsApp"],
-                                       [28, 6, 14, 80, 22]), 1):
+        for c, (h, w) in enumerate(zip(["Chat", "WS", "Último mensaje", "Propuesta", "Abrir en WhatsApp", "Desestimar (X)", "clave"],
+                                       [28, 6, 14, 80, 22, 14, 8]), 1):
             cc = wws.cell(row=2, column=c, value=h); cc.font = hf; cc.fill = fill
             wws.column_dimensions[get_column_letter(c)].width = w
         _filas = []
@@ -2087,12 +2120,13 @@ def write_board(force=False):
                 # Sin numero (grupos), wa.me/?text= abre WhatsApp para elegir el chat.
                 _url = (("https://wa.me/%s?text=%s" % (_tel, _q(_txt))) if _tel else
                         ("https://wa.me/?text=%s" % _q(_txt))) if _txt else ""
-                _filas.append((_x.get("chat", ""), _x.get("ws", ""), _x.get("ultimo_fecha", ""), _txt, _url))
+                _filas.append((_x.get("chat", ""), _x.get("ws", ""), _x.get("ultimo_fecha", ""), _txt, _url, _x.get("clave", "")))
         except Exception as _e:
             log("tablero: pestaña WhatsApp sin propuestas (%s)" % _e)
-        for _i, (_chat, _ws, _ult, _txt, _url) in enumerate(_filas, 3):
+        for _i, (_chat, _ws, _ult, _txt, _url, _clv) in enumerate(_filas, 3):
             for c, v in enumerate([_chat, _ws, _ult, _txt], 1):
                 cc = wws.cell(row=_i, column=c, value=v); cc.font = body; cc.alignment = wrap
+            wws.cell(row=_i, column=7, value=_clv).font = Font(name="Arial", size=6, color="999999")   # 09/12/2026
             _lc = wws.cell(row=_i, column=5)
             if _url:
                 _lc.value = "Abrir en WhatsApp"; _lc.hyperlink = _url; _lc.font = link

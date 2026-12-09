@@ -90,6 +90,8 @@ def _leads():
     if col_estado is None:
         wb.close()
         raise SinColumnaEstado("no encuentro la columna Estado en la hoja Leads")
+    # 09/12/2026: estado y fecha de 1er contacto viajan con el lead (para el primer WhatsApp sin chat)
+    col_1er = next((i for i, c in enumerate(cab) if c.split()[:1] == ["1er"]), None)
     out = []
     for i, r in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
         r = list(r) + [None] * (len(cab) + 4)
@@ -101,8 +103,10 @@ def _leads():
         nom = str(r[1] or "").strip()
         if nom.lower() in ("(sin nombre)", "sin nombre"):
             nom = ""
+        pc = r[col_1er] if col_1er is not None else None
         out.append({"lead": lid, "nombre": nom, "telefono_excel": str(r[2] or "").strip(),
-                    "tel": norm_tel(r[2])})
+                    "tel": norm_tel(r[2]), "estado": str(r[col_estado] or "").strip(),
+                    "primer_contacto": pc.strftime("%Y-%m-%d") if hasattr(pc, "strftime") else ""})
     wb.close()
     return out
 
@@ -207,7 +211,8 @@ def construir(cur, leads, ahora, lid_map=None):
         if L["tel"] and L["tel"] in por_tel:
             s, coincid = por_tel[L["tel"]], "telefono"
         if s is None:
-            fallo = {"lead": L["lead"], "nombre": L["nombre"], "telefono": L["telefono_excel"]}
+            fallo = {"lead": L["lead"], "nombre": L["nombre"], "telefono": L["telefono_excel"],
+                     "estado": L.get("estado", ""), "primer_contacto": L.get("primer_contacto", "")}
             cand = []
             toks = _norm_nombre(L["nombre"])
             if len(toks) >= 2:                 # un solo nombre ("Ana") no basta para cruzar

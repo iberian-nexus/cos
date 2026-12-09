@@ -888,6 +888,28 @@ def _juzgar(dossier):
 
 
 # ------------------------------------------------------------------ salidas
+# 09/12/2026 (Medico): «ayer», «el martes» o «la semana que viene» dejan de ser verdad si el
+# borrador espera (Mexico, Zenobe, Espacio Arquitectura, Boardy). No se cambia el texto:
+# se avisa en el bloque de arriba. Un dia de la semana con su fecha detras no cuenta.
+_RE_RELATIVAS = re.compile(
+    r"(?<!\w)(?:hoy|ayer|anteayer|(?<!por la )(?<!la )mañana(?! a?l? ?\d)|esta semana|"
+    r"(?:la )?(?:semana que viene|próxima semana|semana pasada)|"
+    r"(?:el|este) (?:lunes|martes|miércoles|jueves|viernes|sábado|domingo)(?! \d)(?! pasado)|"
+    r"today|yesterday|tomorrow|(?:this|next|last) week|"
+    r"(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?!,? \d)|"
+    r"heute|gestern|(?:diese|nächste|letzte) woche|"
+    r"hoje|ontem|amanhã|(?:próxima|esta) semana)(?!\w)", re.I)
+
+
+def _relativas(cuerpo):
+    vistas = []
+    for m in _RE_RELATIVAS.finditer(cuerpo or ""):
+        t = " ".join(m.group(0).lower().split())
+        if t not in vistas:
+            vistas.append(t)
+    return vistas
+
+
 def _crear_borrador(svc, thread_id, para, asunto, cuerpo, fuentes, in_reply_to, references,
                     faltan=None):
     # 02/11/2026: todo lo que no es correo va en UN bloque arriba (aviso, faltas,
@@ -901,6 +923,10 @@ def _crear_borrador(svc, thread_id, para, asunto, cuerpo, fuentes, in_reply_to, 
     if otros:
         cabeza += "\nVa solo a %s. En el último correo estaban también: %s%s" % (
             para, ", ".join(otros[:6]), " y %d más" % (len(otros) - 6) if len(otros) > 6 else "")
+    rel = _relativas(cuerpo)
+    if rel:
+        cabeza += "\nEscrito el %s. Si lo envías otro día, revisa: %s" % (
+            datetime.date.today().strftime("%d/%m"), ", ".join("«%s»" % r for r in rel[:6]))
     cabeza += "\n" + RAYA
     # 24/09: HTML + firma de la cuenta. En text/plain Gmail cortaba las lineas
     # a ~70 caracteres al enviar (ver borrador_mime.py).
