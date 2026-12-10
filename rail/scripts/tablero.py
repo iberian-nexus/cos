@@ -1337,7 +1337,9 @@ def _capturar_cierres_tablero(tasks_by_id, st):
 # hasta que el Scan siguiente reescriba hoy_scan.json (no caducan por reloj).
 SCAN_TECNICO_HORAS = 3
 _RE_SCAN_SYS = _re.compile(r"(pipeline|\bmac\b|ra[ií]l|\bjobs?\b|jobs/|etapa|componente|dives|\bbuild\b|timebox|token|HTTP \d{3})", _re.I)
-_RE_SCAN_ERR = _re.compile(r"(error|fall|sin procesar|bloquead|\b40[13]\b|no encuentr|no autoriz|caduc|ca[ií]d|parad|apagad|suspendid|degradad|no corre|no ha corrido|no han corrido|sin correr)", _re.I)
+_RE_SCAN_ERR = _re.compile(r"(error|fall|sin procesar|bloquead|\b40[13]\b|no encuentr|no autoriz|caduc|ca[ií]d|parad|apagad|suspendid|degradad|no corre|no ha corrido|no han corrido|sin correr|sin completar)", _re.I)
+# 10/12/2026 (Medico): "El rail del Mac lleva sin completar una pasada" (Scan 10/12 12:55, Mac
+# apagado por el viaje) no casaba y siguio en Hoy con el rail ya en marcha.
 
 
 def _caducar_tecnicos_scan(hoy_scan, ahora=None):
