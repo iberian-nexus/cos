@@ -12,7 +12,7 @@ aplica en la pasada siguiente con un delta add <WS>-YYYYMMDD-W<n>, con la cita
 literal en la nota. El Scan sigue sin crear tareas. Solo encargos PARA
 Benjamin (L79).
 
-Lista blanca (decision de Benjamin, 22/10/2026): 00_Global/WhatsApp_Chats.xlsx.
+Lista blanca (decision de Benjamin, 22/10/2026): 2_Ajustes/WhatsApp_Chats.xlsx (D9).
 Escritor: Benjamin. Aqui solo se lee. Un chat entra si incluir = si Y ws es
 EPH, WM o NEX. Lo que no esta en la lista no existe: sus mensajes no se leen
 nunca (la consulta filtra por Z_PK de sesion antes de tocar ZTEXT).
@@ -35,10 +35,10 @@ from config import AICOS_ROOT, load_config, log
 from puente_util import Cerrojo, PuenteError, leer_estado, escribir_json, leer_json_estricto
 
 GLOBAL     = os.path.join(AICOS_ROOT, "00_Global")
-LISTA      = os.path.join(GLOBAL, "WhatsApp_Chats.xlsx")
+LISTA      = os.path.join(AICOS_ROOT, "2_Ajustes", "WhatsApp_Chats.xlsx")  # D9
 ESTADO     = os.path.join(GLOBAL, "whatsapp_triage_estado.json")
 COLA_SCAN  = os.path.join(GLOBAL, "WHATSAPP_COLA_SCAN.json")
-INFORME    = os.path.join(GLOBAL, "WHATSAPP_TRIAGE.md")
+INFORME    = os.path.join(AICOS_ROOT, "1_Hoy", "WHATSAPP_TRIAGE.md")  # D9
 SCANS_DIR  = os.path.join(GLOBAL, "scans")
 TODO       = os.path.join(GLOBAL, "master_todo.json")
 

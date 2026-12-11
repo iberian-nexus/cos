@@ -24,7 +24,7 @@ import sesion_delta as sd
 from remotos import huella as _huella   # 16/10 (Medico): la huella va en cada ficha
 
 VENTANA = ("2026-10-13", "2026-10-25")          # semana de viajes; ampliar aquí si Benjamin lo pide
-SALIDAS = [os.path.join(sd.GLOBAL, "CoS_Reporte_Voz_%d.docx" % i) for i in (1, 2)]  # nombres FIJOS, sin fecha, a propósito (fileId estable)
+SALIDAS = [os.path.join(sd.ROOT, "1_Hoy", "CoS_Reporte_Voz_%d.docx" % i) for i in (1, 2)]  # D9: 1_Hoy;  # nombres FIJOS, sin fecha, a propósito (fileId estable)
 PRESUPUESTO = 25500   # caracteres REALES por parte. 15/10: read_file_content corta hacia ~28k reales (el markdown añade marcado); margen 10%
 ESTADO = os.path.join(sd.GLOBAL, "reporte_voz_estado.json")
 # 16/10/2026: copias traidas (00_Global/_traidos/) con su fileId de Drive, para que la voz las lea por ID sin buscar.

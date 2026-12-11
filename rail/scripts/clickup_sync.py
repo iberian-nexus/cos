@@ -57,7 +57,7 @@ if not os.path.isdir(AICOS_ROOT):
 
 GLOBAL   = os.path.join(AICOS_ROOT, "00_Global")
 TODO     = os.path.join(GLOBAL, "master_todo.json")
-ARCHIV   = os.path.join(GLOBAL, "_archiv")
+ARCHIV   = os.path.join(AICOS_ROOT, "9_Archivo", "00_Global__archiv")  # D9
 JOBS     = os.path.join(GLOBAL, "clickup_jobs")
 REVISAR  = os.path.join(JOBS, "revisar")
 ESTADO   = os.path.join(GLOBAL, "clickup_sync_estado.json")

@@ -12,8 +12,8 @@ from config import AICOS_ROOT, log
 
 GLOBAL = os.path.join(AICOS_ROOT, "00_Global")
 CANON = os.path.join(GLOBAL, "limitaciones.jsonl")
-CONSUMIDAS = os.path.join(GLOBAL, "_limitaciones_consumidas")
-ABIERTAS_MD = os.path.join(GLOBAL, "LIMITACIONES_ABIERTAS.md")  # 03/11 Medico (COS-20261022-S1)
+CONSUMIDAS = os.path.join(AICOS_ROOT, "9_Archivo", "limitaciones_consumidas")  # D9
+ABIERTAS_MD = os.path.join(AICOS_ROOT, "3_Sistema", "LIMITACIONES_ABIERTAS.md")  # D9;  # 03/11 Medico (COS-20261022-S1)
 
 def _clave(d):
     s = (d.get("sintoma") or "").strip().lower()

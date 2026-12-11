@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import datetime
-"""AI-CoS — Tablero de tareas (00_Global/Tablero_Tareas.xlsx): SOLO SALIDA.
+"""AI-CoS — Tablero de tareas (1_Hoy/Tablero_Tareas.xlsx desde D9, 11/12/2026): SOLO SALIDA.
 Desde 04/08/2026 el Tablero no tiene columnas de entrada y nadie lee marcas de él.
 La entrada de Benjamin vive en la hoja Google "Entrada_CoS" (Drive > AI-CoS > 00_Global),
 que ningún proceso escribe nunca — solo él. La lee el Scan horario por el conector.
@@ -28,7 +28,7 @@ def es_tarjeta_coleccion(t):
     ClickUp. Misma regla que puente_util.no_es_tarea y reporte_voz.SAMMEL."""
     return _es_expediente(str(t.get("titulo") or "")) or bool(t.get("clickup_no_tarea"))
 
-BOARD = os.path.join(AICOS_ROOT, "00_Global", "Tablero_Tareas.xlsx")
+BOARD = os.path.join(AICOS_ROOT, "1_Hoy", "Tablero_Tareas.xlsx")  # D9
 MASTER = os.path.join(AICOS_ROOT, "00_Global", "master_todo.json")
 DELTAS = os.path.join(AICOS_ROOT, "00_Global", "todo_deltas")
 COMENT = os.path.join(AICOS_ROOT, "00_Global", "comentarios_tablero.json")
@@ -126,7 +126,7 @@ def _edad_h(path):
 def _modo_vacaciones():
     """True si hay un modo_vacaciones.json activo y HOY cae dentro de su rango."""
     try:
-        f = os.path.join(AICOS_ROOT, "00_Global", "modo_vacaciones.json")
+        f = os.path.join(AICOS_ROOT, "2_Ajustes", "modo_vacaciones.json")  # D9
         d = json.load(open(f))
         if not d.get("activo"):
             return False
@@ -322,7 +322,7 @@ def _consolidar_hoy(base):
         except Exception as e:
             log("tablero: no pude consolidar %s (%s)" % (base, e))
             return None
-    dups = os.path.join(G, "_hoy_dups")
+    dups = os.path.join(AICOS_ROOT, "9_Archivo", "hoy_dups")  # D9
     sello_canon = _sello(canon)
     for pth in cands:
         if pth == canon:
@@ -384,7 +384,7 @@ DIAS_COLA = 14   # sin movimiento -> sale del Tablero y baja a la hoja Cola
 DIAS_COLA_REVIEW = 7   # entregables en review sin tocar -> Cola antes (29/09/2026)
 MOSTRAR_INDICIOS = False  # 29/09/2026: el "¿HECHA?" por parecido era ruido (3 de 4 falsos)
 REVIEW_EN_HOY = 5
-_SEC_MARKS = ("🔴", "⏲", "🧹", "📋", "⏱", "▶", "📄", "👤", "❓")
+_SEC_MARKS = ("🔴", "⏲", "🧹", "📋", "⏱", "▶", "📄", "👤", "❓", "🏷")
 # COS-20261014-S10 (1): tareas abiertas cuya siguiente_accion empieza por
 # "Benjamin:" (o "Benjamin (S5):", "BB:") son SUYAS, no del Executor. Se ven en Hoy
 # en su propio bloque; no se toca su estado. La X solo quita la linea (7 dias).
@@ -444,6 +444,10 @@ def _documentos_sin_tarea(tasks, diag=None):
     cand = []
     G = os.path.join(AICOS_ROOT, "00_Global")
     rutas = [os.path.join(G, f) for f in os.listdir(G)]
+    for _d9 in ("3_Sistema", "1_Hoy"):   # D9: los documentos de sistema y lo de Benjamin salieron de 00_Global
+        _pd9 = os.path.join(AICOS_ROOT, _d9)
+        if os.path.isdir(_pd9):
+            rutas += [os.path.join(_pd9, f) for f in os.listdir(_pd9)]
     for ws in os.listdir(AICOS_ROOT):
         if ws.startswith("WS_"):
             for dp, dn, fn in os.walk(os.path.join(AICOS_ROOT, ws)):
@@ -469,9 +473,9 @@ def _documentos_sin_tarea(tasks, diag=None):
                      "donde": os.path.relpath(os.path.dirname(r), AICOS_ROOT),
                      "url": _url_fichero(r)})
     if diag:
-        rp = os.path.join(G, "REPARAR.md")
+        rp = os.path.join(AICOS_ROOT, "3_Sistema", "REPARAR.md")  # D9
         cand.insert(0, {"fecha": datetime.date.today().strftime("%d/%m"), "_d": datetime.date.today(),
-                        "nombre": "REPARAR.md", "donde": "00_Global — %d problema(s) con su arreglo" % len(diag),
+                        "nombre": "REPARAR.md", "donde": "3_Sistema — %d problema(s) con su arreglo" % len(diag),
                         "url": _url_fichero(rp)})
         return cand[:1] + sorted(cand[1:], key=lambda x: x["_d"], reverse=True)
     return sorted(cand, key=lambda x: x["_d"], reverse=True)
@@ -1172,12 +1176,12 @@ def _documentos(tasks):
                  _drive_url(_busca_en_drive(nombre, _idx)), ubic, sc.get("task_id"), "", fecha)
 
     # 3) transcripciones de reuniones
-    rd = os.path.join(AICOS_ROOT, "00_Global", "reuniones")
+    rd = os.path.join(AICOS_ROOT, "5_Reuniones")  # D9
     if os.path.isdir(rd):
         for fn in sorted(os.listdir(rd)):
             if not fn.endswith(".md") or fn == "LEEME.md": continue
             _add(fn[:-3], "", "transcripción", _drive_url(os.path.join(rd, fn)),
-                 "AI-CoS / 00_Global / reuniones", "", "", _fecha_doc(fn, ""))
+                 "AI-CoS / 5_Reuniones", "", "", _fecha_doc(fn, ""))
 
     return sorted(docs.values(), key=lambda d: (d["fecha"] or "", d["nombre"]), reverse=True)
 
@@ -1200,6 +1204,7 @@ def _capturar_acciones_hoy(st, tasks_by_id):
     lim = datetime.datetime.now() - datetime.timedelta(days=TTL_DESCARTE_DIAS)
     desc = {k: v for k, v in desc.items() if _parse_iso(v) and _parse_iso(v) >= lim}
     nuevos = 0; decisiones = []; cerrar = []
+    _confirmar_empresa = []
     if os.path.exists(BOARD):
         try:
             wb = load_workbook(BOARD, read_only=True, data_only=True)
@@ -1216,6 +1221,19 @@ def _capturar_acciones_hoy(st, tasks_by_id):
                     if seccion == "❓":  # COS-20261014-S11: clave estable por hilo
                         _mh = _re.search(r"\bhilo ([0-9a-f]{10,})\b", t)
                         if _mh: clave = "hilo:" + _mh.group(1)
+                    # 11/12/2026 (D6, Benjamin: "con un boton"): en la seccion 🏷 la celda
+                    # Accion confirma la empresa. OK = la propuesta; EPH/WM/NEX = esa.
+                    if seccion == "🏷":
+                        m = _RE_TID.search(t)
+                        mp = _re.search(r"propuesta (EPH|WM|NEX)\b", t)
+                        ws_ok = mark.upper() if mark.upper() in ("EPH", "WM", "NEX") else (
+                            mp.group(1) if (mp and mark in MARKS_OK) else None)
+                        if m and ws_ok:
+                            _confirmar_empresa.append((m.group(1), ws_ok))
+                            if clave not in desc:
+                                desc[clave] = datetime.datetime.now().isoformat(timespec="seconds")
+                                nuevos += 1
+                            continue
                     if mark in MARKS_DONE:
                         m = _RE_TID.search(t)
                         if seccion in ("⏲", "🧹") and m:  # 🧹 (02/10): la X cierra la obsoleta
@@ -1243,6 +1261,17 @@ def _capturar_acciones_hoy(st, tasks_by_id):
         except Exception as e:
             log("tablero: no pude leer acciones del tab Hoy (%s)" % e)
     _emitir_cierres(cerrar, "Cerrada por Benjamin con X en el tab Hoy (%s), aplicada por tablero.py.")
+    if _confirmar_empresa:
+        _ts = datetime.datetime.now()
+        try:
+            with open(os.path.join(DELTAS, _ts.strftime("%Y%m%d_%H%M%S_empresa_hoy.json")), "w") as f:
+                json.dump({"generado": _ts.isoformat(timespec="seconds"), "source": "tablero_hoy",
+                           "ops": [{"op": "update", "task": {"id": tid, "ws": ws, "ws_sin_confirmar": False,
+                                    "actualizada": _ts.date().isoformat()}} for tid, ws in _confirmar_empresa]},
+                          f, ensure_ascii=False, indent=1)
+            log("tablero: empresa confirmada en Hoy: %s" % ", ".join("%s=%s" % x for x in _confirmar_empresa))
+        except Exception as e:
+            log("tablero: no pude emitir la confirmacion de empresa (%s)" % e)
     _registrar_decisiones(decisiones)
     _emitir_decisiones_tarea(decisiones, tasks_by_id)
     st["avisos_descartados"] = desc
@@ -1749,7 +1778,7 @@ def write_board(force=False):
         # 30/09/2026: cada linea 🔧 lleva enlace en la columna D: el de la accion
         # (p.ej. «Habilitar» la API) o, si no hay, REPARAR.md.
         _urls_diag = {str(x): getattr(x, "url", None) for x in (_diag or [])}
-        _rep = _url_fichero(os.path.join(AICOS_ROOT, "00_Global", "REPARAR.md"))
+        _rep = _url_fichero(os.path.join(AICOS_ROOT, "3_Sistema", "REPARAR.md"))
         for u in urg[:12]:
             _r = hoy_r[0]
             _line(u, red, bullet=True)
@@ -1849,6 +1878,59 @@ def write_board(force=False):
                 _line("Cerradas por el CoS esta semana (superadas, con prueba en la tarea): %s" % ", ".join(_cer[:20]), body, bullet=True)
     except Exception as _e:
         log("tablero: seccion obsoletas fallo (%s)" % _e)
+    # 2a-quinquies) ❓ EMPRESA SIN CONFIRMAR (11/12/2026, D6): tareas cuyo origen no dice la
+    #     empresa (grabacion propia, nota de voz). No reciben tarjeta de ClickUp hasta que
+    #     Benjamin confirma en el chat ("confirma X en EPH": update ws + ws_sin_confirmar false).
+    try:
+        _sc = [t for t in abiertas if t.get("ws_sin_confirmar")]
+        if _sc:
+            _sec("🏷 Empresa sin confirmar · en Acción: OK = la propuesta, o escribe EPH, WM o NEX")
+            for t in _sc[:8]:
+                _line("%s · propuesta %s (%s)" % ((t.get("titulo") or "")[:90], t.get("ws"), t.get("id")), body, bullet=True)
+    except Exception as _e:
+        log("tablero: seccion sin confirmar fallo (%s)" % _e)
+    # 2a-quater) 🎙 REUNIONES: PREGUNTAS (11/12/2026, D7): dudas que deja reuniones_juez al
+    #     leer una transcripcion (compromiso de un tercero, workspace dudoso, cierre sin
+    #     prueba). Ultimos 7 dias. Se contestan en el chat o con un comentario en la tarea.
+    try:
+        _dj = json.load(open(os.path.join(AICOS_ROOT, "00_Global", "reuniones_dudas.json")))
+        _lim7 = (datetime.date.today() - datetime.timedelta(days=7)).isoformat()
+        _dd = [x for x in (_dj.get("dudas") or []) if x.get("fecha", "") >= _lim7]
+        if _dd:
+            _sec("🎙 Reuniones: preguntas del CoS")
+            for x in _dd[-8:]:
+                _line("%s · %s" % (str(x.get("texto") or "")[:150], str(x.get("fichero") or "")[:45]), body, bullet=True)
+    except FileNotFoundError:
+        pass
+    except Exception as _e:
+        log("tablero: seccion reuniones fallo (%s)" % _e)
+    # 2a-ter) 🔁 CLICKUP POR REVISAR (11/12/2026, D3 activo): tarjetas que el espejo no da
+    #     de alta solo (posible duplicado de otra tarea viva) y casos viejos del juez.
+    #     Desde D8 no salian en ningun sitio. Se resuelven en ClickUp (descartar la tarjeta
+    #     duplicada o reasignarla); si se cierra alli, el puente la archiva solo.
+    try:
+        _rv = os.path.join(AICOS_ROOT, "00_Global", "clickup_ingress", "revisar")
+        _cas = []
+        if os.path.isdir(_rv):
+            for _n in sorted(os.listdir(_rv), reverse=True):
+                if not _n.endswith(".json") or "duplicados" in _n:
+                    continue
+                try:
+                    _j = json.load(open(os.path.join(_rv, _n)))
+                except Exception:
+                    continue
+                _cas.append(_j)
+        if _cas:
+            _sec("🔁 ClickUp por revisar (resolver en ClickUp)")
+            for _j in _cas[:8]:
+                _r = hoy_r[0]
+                _line("%s · %s" % (str(_j.get("titulo") or "")[:75], str(_j.get("motivo") or "")[:120]), body, bullet=True)
+                _u = _j.get("url") or ("https://app.clickup.com/t/%s" % _j.get("clickup_id"))
+                _lc = hoyws.cell(row=_r, column=4, value="Abrir"); _lc.hyperlink = _u; _lc.font = link
+            if len(_cas) > 8:
+                _line("…y %d más en 00_Global/clickup_ingress/revisar/." % (len(_cas) - 8), body, bullet=True)
+    except Exception as _e:
+        log("tablero: seccion clickup por revisar fallo (%s)" % _e)
     # 2a-bis) 🔧 ATASCADOS >48h (13/10/2026, L71, COS-20261001-4): rechazos, errores de
     #     entrega y retenciones sin consumidor. Cada fichero con >48h sale aqui con la
     #     primera linea de su motivo. Resuelto = se mueve a <carpeta>/archiv/ (S3) y desaparece.
@@ -1921,7 +2003,7 @@ def write_board(force=False):
         _wab = []
     if _wab:
         _sec("💬 WhatsApp — %d borrador%s para copiar" % (len(_wab), "" if len(_wab) == 1 else "es"))
-        _wurl = _url_fichero(os.path.join(AICOS_ROOT, "00_Global", "WHATSAPP_TRIAGE.md"))
+        _wurl = _url_fichero(os.path.join(AICOS_ROOT, "1_Hoy", "WHATSAPP_TRIAGE.md"))
         for _x in _wab[:8]:
             _r = hoy_r[0]
             _line("%s (%s) — %s%s" % (_x.get("chat", "")[:40], _x.get("ws", ""),

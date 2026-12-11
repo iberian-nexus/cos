@@ -116,7 +116,7 @@ def run():
 #     (lo despacha deep_dive.py) que escribe las respuestas en la columna
 #     "Respuesta de Benjamin" del tracker. Nunca pisa una respuesta: si la celda
 #     ya tiene texto, anade debajo con fecha. Copia previa en archiv/.
-VOZ_XLSX = os.path.join(AICOS_ROOT, "00_Global", "ESTRATEGIA_PREGUNTAS_ABIERTAS.xlsx")
+VOZ_XLSX = os.path.join(AICOS_ROOT, "1_Hoy", "ESTRATEGIA_PREGUNTAS_ABIERTAS.xlsx")  # D9
 
 
 def _exportar_voz(hoja, listo, filas):
@@ -369,7 +369,7 @@ def aplicar_respuestas(job):
     if nuevas:
         # Preguntas que salieron en el chat y no estan en la hoja: el lauf de los
         # martes las lee de aqui y decide si entran (filtro y marco del prompt).
-        notas = os.path.join(AICOS_ROOT, "00_Global", "ESTRATEGIA_NOTAS_CHAT.md")
+        notas = os.path.join(AICOS_ROOT, "2_Ajustes", "ESTRATEGIA_NOTAS_CHAT.md")  # D9
         with open(notas, "a") as f:
             for n in nuevas:
                 f.write("- [%s %s] (%s) %s :: %s\n" % (

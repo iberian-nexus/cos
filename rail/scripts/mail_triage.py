@@ -61,10 +61,10 @@ from puente_util import (Cerrojo, PuenteError, leer_json_estricto, leer_estado,
 
 GLOBAL      = os.path.join(AICOS_ROOT, "00_Global")
 TODO        = os.path.join(GLOBAL, "master_todo.json")
-ARCHIV      = os.path.join(GLOBAL, "archiv")
+ARCHIV      = os.path.join(AICOS_ROOT, "9_Archivo", "00_Global_archiv")  # D9
 ESTADO      = os.path.join(GLOBAL, "mail_triage_estado.json")
-INFORME     = os.path.join(GLOBAL, "MAIL_TRIAGE.md")
-REUNIONES   = os.path.join(GLOBAL, "reuniones")
+INFORME     = os.path.join(AICOS_ROOT, "1_Hoy", "MAIL_TRIAGE.md")  # D9
+REUNIONES   = os.path.join(AICOS_ROOT, "5_Reuniones")  # D9
 EVIDENCIA   = os.path.join(GLOBAL, "evidencia_correo.jsonl")
 ENTIDADES   = os.path.join(GLOBAL, "entidades.json")
 

@@ -20,7 +20,7 @@ import datetime, json, os, re, shutil, subprocess, unicodedata
 
 from config import AICOS_ROOT, log
 
-BASE = os.path.join(AICOS_ROOT, "00_Global", "reuniones")
+BASE = os.path.join(AICOS_ROOT, "5_Reuniones")  # D9
 ENTRADA = os.path.join(BASE, "entrada")
 PROCESADO = os.path.join(BASE, "procesado")
 ERROR = os.path.join(BASE, "error")
@@ -235,6 +235,19 @@ def _publicar_texto(nombre):
     return os.path.basename(destino)
 
 
+def _reservada_al_juez(ruta):
+    """11/12/2026 (D7): con reuniones.juez = "api" el juez del Mac tiene 2 h para leer una
+    transcripcion nueva; hasta entonces no sale en sin_procesar y el Scan de reserva no la
+    toca (evita tareas dobles si los dos la leen a la vez)."""
+    try:
+        c = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")))
+        if str((c.get("reuniones") or {}).get("juez") or "").lower() != "api":
+            return False
+        return (datetime.datetime.now().timestamp() - os.path.getmtime(ruta)) < 2 * 3600
+    except Exception:
+        return False
+
+
 def _indice():
     acusados = {m for m in (_nombre_md(a) for a in os.listdir(ACUSES)) if m}
     filas, sin_procesar = [], []
@@ -249,7 +262,7 @@ def _indice():
                         os.path.getmtime(p)).isoformat(timespec="seconds"),
                     "procesado": f in acusados}
             filas.append(fila)
-            if not fila["procesado"]:
+            if not fila["procesado"] and not _reservada_al_juez(p):
                 sin_procesar.append(f)
     pend = [f for f in sorted(os.listdir(ENTRADA)) if f.lower().endswith(AUDIO)]
     est = {"generado": datetime.datetime.now().isoformat(timespec="seconds"),

@@ -16,7 +16,7 @@ import json, io, os, sys, shutil, datetime
 
 AQUI    = os.path.dirname(os.path.abspath(__file__))
 CONFIG  = os.path.join(AQUI, "config.json")
-ARCHIV  = os.path.join(AQUI, "_archiv")
+ARCHIV  = os.path.join(os.path.dirname(AQUI), "9_Archivo", "scripts__archiv")  # D9
 
 BASE = "/Users/benjaminb./Library/CloudStorage/GoogleDrive-b.bartsch@ephemerallgroup.com/Geteilte Ablagen"
 

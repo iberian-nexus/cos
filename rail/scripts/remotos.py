@@ -38,7 +38,7 @@ sys.path.insert(0, SCRIPTS)
 import sesion_delta as sd
 
 FOTO      = os.path.join(sd.GLOBAL, "TAREAS_ABIERTAS.json")
-FOTO_XLSX = os.path.join(sd.GLOBAL, "TAREAS_ABIERTAS.xlsx")  # el conector de Drive lee xlsx como texto; el JSON lo devuelve en base64
+FOTO_XLSX = os.path.join(sd.ROOT, "1_Hoy", "TAREAS_ABIERTAS.xlsx")  # D9;  # el conector de Drive lee xlsx como texto; el JSON lo devuelve en base64
 REMOTOS   = os.path.join(sd.DELTAS, "remotos")
 PROCESADOS = os.path.join(REMOTOS, "procesados")
 RECHAZ    = os.path.join(REMOTOS, "rechazados")
@@ -209,7 +209,7 @@ def _xlsx(doc):
     ws.append(cols)
     for t in doc["tareas"]:
         ws.append([t.get(c) if not isinstance(t.get(c), (list, dict)) else json.dumps(t.get(c), ensure_ascii=False) for c in cols])
-    tmp = os.path.join(sd.GLOBAL, ".TAREAS_ABIERTAS.tmp.xlsx")
+    tmp = os.path.join(os.path.dirname(FOTO_XLSX), ".TAREAS_ABIERTAS.tmp.xlsx")  # D9: mismo directorio que el destino (Drive conserva el ID)
     wb.save(tmp)
     os.replace(tmp, FOTO_XLSX)
 

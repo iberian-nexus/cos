@@ -127,7 +127,7 @@ def _exec(req):
 
 REMITENTE = "gemini-notes@google.com"
 DIAS = 7
-ENTRADA = os.path.join(AICOS_ROOT, "00_Global", "reuniones", "entrada")
+ENTRADA = os.path.join(AICOS_ROOT, "5_Reuniones", "entrada")  # D9
 ESTADO = os.path.join(AICOS_ROOT, "00_Global", "notas_gemini_estado.json")
 
 # El pie de Gemini no aporta nada y confunde a quien extrae tareas.

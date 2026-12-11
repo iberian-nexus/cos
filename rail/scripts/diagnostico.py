@@ -12,7 +12,7 @@ error con otras palabras. Este modulo:
   2. Pasa cada error por un catalogo de recetas. Cada receta devuelve pasos
      concretos, comandos listos para pegar en la Terminal y un texto listo para
      pegar en un chat con Claude.
-  3. Escribe 00_Global/REPARAR.md (propietario: este modulo; se reescribe en
+  3. Escribe 3_Sistema/REPARAR.md (D9) (propietario: este modulo; se reescribe en
      cada pasada, no se edita a mano) y devuelve una linea corta por problema
      para el Tablero.
 
@@ -28,7 +28,7 @@ from config import AICOS_ROOT, SCRIPTS_DIR, load_config, log
 def _handoff_vigente():
     """30/10/2026 (Benjamin): el Handoff se cita por patron, nunca por version fija
     (antes apuntaba al v7 con el v12 vigente). La version mas alta fuera de archiv/."""
-    fs = glob.glob(os.path.join(AICOS_ROOT, "00_Global", "*_CoS_Handoff_v*.md"))
+    fs = glob.glob(os.path.join(AICOS_ROOT, "3_Sistema", "*_CoS_Handoff_v*.md"))  # D9
     def num(f):
         m = re.search(r"_v(\d+)\.md$", f)
         return int(m.group(1)) if m else -1
@@ -37,7 +37,7 @@ def _handoff_vigente():
 G = os.path.join(AICOS_ROOT, "00_Global")
 STATUS = os.path.join(G, "pipeline_status.json")
 ESTADO = os.path.join(G, "diagnostico_estado.json")
-INFORME = os.path.join(G, "REPARAR.md")
+INFORME = os.path.join(AICOS_ROOT, "3_Sistema", "REPARAR.md")  # D9
 IDX = os.path.join(G, "drive_files_index.json")
 JOBS = os.path.join(SCRIPTS_DIR, "jobs")
 BLOQ = os.path.join(JOBS, "_bloqueados")
@@ -491,7 +491,7 @@ def _en_pipeline():
 
 
 def _vacaciones(ahora):
-    d = _leer(os.path.join(G, "modo_vacaciones.json"), {})
+    d = _leer(os.path.join(AICOS_ROOT, "2_Ajustes", "modo_vacaciones.json"), {})  # D9
     try:
         return bool(d.get("activo")) and d["desde"] <= ahora.date().isoformat() <= d["hasta"]
     except Exception:
@@ -588,7 +588,7 @@ def _vigilancia(ahora):
                  "Si faltan títulos: revisa Full Disk Access de ~/.aicos/venv/bin/python3 en Ajustes → Privacidad.",
                  "Si el export es viejo: abre Calendar.app para que sincronice y mira la etapa 'calendar' en el log."],
                 ["grep -i 'calendar_export' ~/.aicos/pipeline.log | tail -10"],
-                leer=["scripts/calendar_export.py", "00_Global/lessons.md (L42, L46)"],
+                leer=["scripts/calendar_export.py", "3_Sistema/lessons.md (L42, L46)"],
                 objetivo="que availability.json traiga títulos en ≥80 % de los bloques y menos de 1 h de edad"))
     return items
 
@@ -653,11 +653,11 @@ def _retenidos_s4():
         items.append(_item("S4", "Entregable retenido por confidencialidad: %s" % base,
             "%s retenido por %s → %s" % (base[:60], desc, accion),
             "retenido S4: %s" % desc, desde,
-            ["Si el término es legítimo en %s: añade al final de 00_Global/entidades_overrides.jsonl la(s) línea(s) de abajo, tal cual." % (ws or "ese workspace").upper(),
+            ["Si el término es legítimo en %s: añade al final de 2_Ajustes/entidades_overrides.jsonl la(s) línea(s) de abajo, tal cual." % (ws or "ese workspace").upper(),
              "En la pasada siguiente (≤30 min) deliver_queue re-evalúa todo retenidos/ y entrega lo que ya salga limpio.",
              "Si el término SÍ es una fuga: no añadas nada; pide al Executor una versión sin él y archiva este retenido."]
             + (["IDs de tarea ajenos (%s): no tienen override, hace falta versión limpia." % ", ".join(ids)] if ids else []),
-            ["cat >> %s <<'EOF'" % _q(os.path.join(G, "entidades_overrides.jsonl"))] + lineas_ovr + ["EOF"] if lineas_ovr else [],
+            ["cat >> %s <<'EOF'" % _q(os.path.join(AICOS_ROOT, "2_Ajustes", "entidades_overrides.jsonl"))] + lineas_ovr + ["EOF"] if lineas_ovr else [],
             checks=["%s: %s (origen %s)" % (t, v, o) for t, v, o in terminos[:8]],
             leer=["00_Global/deliver_queue/retenidos/%s" % n],
             objetivo="que %s salga de retenidos/ (entregado o archivado)" % base))
@@ -782,7 +782,7 @@ def _escribir_informe(items, aparcados, ahora):
               "Desde: %s" % (r.get("desde") or "?")]
         L += ["Ya comprobado: %s" % "; ".join(r.get("checks") or ["nada"])]
         if r.get("leer"):
-            L.append("Lee antes: %s, y la parte de esta etapa en 00_Global/%s." % (", ".join(r["leer"]), _handoff_vigente()))
+            L.append("Lee antes: %s, y la parte de esta etapa en 3_Sistema/%s." % (", ".join(r["leer"]), _handoff_vigente()))
         L += ["Objetivo: %s. No edites a mano ficheros que reescribe el raíl." % (
                   r.get("objetivo") or "que '%s' vuelva a ok en 00_Global/pipeline_status.json" % r["comp"]),
               "```", ""]

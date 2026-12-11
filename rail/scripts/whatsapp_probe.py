@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 AICOS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLOBAL = os.path.join(AICOS_ROOT, "00_Global")
-SALIDA = os.path.join(GLOBAL, "WhatsApp_Chats.xlsx")
+SALIDA = os.path.join(AICOS_ROOT, "2_Ajustes", "WhatsApp_Chats.xlsx")  # D9
 ESTADO = os.path.join(GLOBAL, "whatsapp_probe_estado.json")
 APPLE_EPOCH = datetime(2001, 1, 1, tzinfo=timezone.utc)
 CABECERA = ["chat", "jid", "tipo", "ultimo_mensaje", "msgs_30d", "ws", "incluir", "nota"]

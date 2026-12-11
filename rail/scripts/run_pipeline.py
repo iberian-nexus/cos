@@ -63,7 +63,7 @@ def _deltas():
 
 def _espejo_clickup():
     """D3 en sombra (02/12/2026): compara ClickUp con el CoS y deja
-    4_Maquina/espejo_clickup_sombra.{json,md}. No escribe nada mas. Una vez al dia."""
+    00_Global/espejo_clickup_sombra.{json,md} (D9: 00_Global absorbe 4_Maquina). No escribe nada mas. Una vez al dia."""
     sello = os.path.expanduser("~/.aicos/espejo_clickup_ultimo.txt")
     # el sello lleva tambien la version del codigo: si se corrige el espejo, repite ese dia
     try:
@@ -93,7 +93,7 @@ def _espejo_clickup():
     ign = [k for k, v in vistos.items() if str(v) in ("no_es_tarea", "ignorada", "ajena")]
     r = clickup_espejo.pasada(tok, ci._get, ci.WORKSPACE, ci.BENJAMIN,
                               os.path.join(raiz, "00_Global", "master_todo.json"),
-                              os.path.join(raiz, "4_Maquina"), ignoradas=ign)
+                              os.path.join(raiz, "00_Global"), ignoradas=ign)
     with open(sello, "w") as f:
         f.write(hoy)
     return r
@@ -117,8 +117,11 @@ def _latidos():
     return r
 
 
+SCRIPTS_DIR_LOCAL = os.path.dirname(os.path.abspath(__file__))
+
+
 def _limpieza_sombra():
-    """D4 en sombra (02/12/2026): 4_Maquina/limpieza_sombra.{json,md}. No borra nada. Una vez al dia."""
+    """D4 en sombra (02/12/2026): 00_Global/limpieza_sombra.{json,md} (D9). No borra nada. Una vez al dia."""
     sello = os.path.expanduser("~/.aicos/limpieza_sombra_ultimo.txt")
     hoy = datetime.datetime.now().strftime("%Y-%m-%d")
     try:
@@ -130,7 +133,13 @@ def _limpieza_sombra():
     if codigo not in sys.path:
         sys.path.insert(0, codigo)
     from cos import limpieza
-    r = limpieza.pasada(AICOS_ROOT, os.path.join(AICOS_ROOT, "4_Maquina"))
+    # 11/12/2026 (D4 activo, decision de Benjamin): config.json "limpieza": "activo" mueve
+    # lo caducado a 9_Archivo/<mes>/limpieza_D4 (no borra nada). Volver: "sombra".
+    try:
+        _act = str(json.load(open(os.path.join(SCRIPTS_DIR_LOCAL, "config.json"))).get("limpieza") or "sombra").lower() == "activo"
+    except Exception:
+        _act = False
+    r = limpieza.pasada(AICOS_ROOT, os.path.join(AICOS_ROOT, "00_Global"), activo=_act)
     with open(sello, "w") as f:
         f.write(hoy)
     return r
@@ -246,6 +255,16 @@ def run():
             "AICOS_FORZAR_HOST=1 para saltarselo a sabiendas." % platform.system())
         return {"abortado": "host_incorrecto", "sistema": platform.system()}
 
+    # 11/12/2026 (D9): pausa explicita para migraciones. Si existe 00_Global/PAUSA_PIPELINE,
+    # no corre ninguna etapa (nadie escribe ficheros en rutas viejas a mitad de un traslado).
+    # Caduca sola a las 6 h para que un olvido no pare el sistema.
+    _pausa = os.path.join(AICOS_ROOT, "00_Global", "PAUSA_PIPELINE")
+    if os.path.exists(_pausa):
+        if (datetime.datetime.now().timestamp() - os.path.getmtime(_pausa)) < 6 * 3600:
+            log("pipeline en PAUSA (%s)" % _pausa)
+            return {"saltada": "pausa explicita (00_Global/PAUSA_PIPELINE)"}
+        log("pipeline: PAUSA_PIPELINE tiene mas de 6 h; se ignora")
+
     ahora = datetime.datetime.now()
     tipo = _tipo_pasada(ahora)
     if tipo is None:
@@ -283,7 +302,7 @@ def run():
         ("galaxia_agencias_whatsapp", lambda: __import__("galaxia_agencias_whatsapp").run()),  # 13/11/2026: chats de WhatsApp con las agencias de Galaxia 31 (telefonos de las hojas de Agencias) -> WS_WhyMalaga/galaxia_agencias_whatsapp.json; solo lectura
         ("galaxia31_whatsapp_sync", lambda: __import__("galaxia31_whatsapp_sync").run()),  # 05/11/2026: mensajes nuevos de galaxia_whatsapp.json -> filas nuevas en Historial del Excel (solo anade; base 05/11)
         ("deliver", lambda: __import__("deliver_queue").run()),
-        # 02/12/2026 (D8): retiradas las etapas entrada (Entrada_CoS.xlsx), bandeja y revisar_md (REVISAR_ClickUp.md). Scripts en _archiv/*_RETIRADO_20261202.py
+        # 02/12/2026 (D8): retiradas las etapas entrada (Entrada_CoS.xlsx), bandeja y revisar_md (REVISAR_ClickUp.md). Scripts en 9_Archivo/scripts__archiv/*_RETIRADO_20261202.py
         ("deltas", lambda: _deltas()),  # 02/12/2026: compact_deltas hasta el relevo; con la base de ~/cos en modo registro, el nucleo (aplica deltas en la base y exporta master_todo.json)
         ("remotos", lambda: __import__("remotos").ingerir()),  # deltas que deja el chat SIN Mac en todo_deltas/remotos/ (07/10/2026). DESPUES de deltas: la huella se compara con el estado ya actualizado; lo remoto se aplica en la pasada siguiente
         ("compactar", lambda: __import__("compactar_todo").run()),
@@ -292,7 +311,8 @@ def run():
         ("inventario_scripts", lambda: __import__("inventario_scripts").run()),
         ("latidos", lambda: _latidos()),  # 04/12/2026 (S4): huella de cada tarea programada contra F2 -> 00_Global/latidos.json  # 09/11/2026 (auditoria oct. P5, L19): falla si un .py de scripts/ no tiene linea en el inventario vigente
         ("notas_gemini", lambda: __import__("notas_gemini").run()),  # correos de Gemini (Meet) -> reuniones/entrada (29/09/2026)
-        ("reuniones", lambda: __import__("reuniones_transcribe").run()),  # transcripcion local de audios en 00_Global/reuniones/entrada
+        ("reuniones", lambda: __import__("reuniones_transcribe").run()),  # transcripcion local de audios en 5_Reuniones/entrada
+        ("reuniones_juez", lambda: __import__("reuniones_juez").run()),  # 11/12/2026 (D7): el juez del Mac lee las transcripciones; el Scan L-V queda de reserva
         ("estrategia", lambda: __import__("estrategia_estado").run()),
         ("comentarios", lambda: __import__("comentario_estado").calcular()),  # marca si el comentario de Benjamin ya fue atendido (L37)
         ("obsoletas", lambda: __import__("obsoletas").run()),  # 1x/dia: candidatas a obsoletas + contexto para la Weekly (02/10/2026)
@@ -314,7 +334,7 @@ def run():
         ("biblioteca_indice", lambda: __import__("biblioteca_indice").run()),  # S4 (14/10/2026): indice JSON del pptx de laminas EPH (17 MB) para la nube; solo si cambio el pptx
         ("exportar", lambda: __import__("remotos").exportar()),  # foto TAREAS_ABIERTAS.json para sesiones sin Mac (07/10/2026)
         ("reporte_voz", lambda: __import__("reporte_voz").run()),  # semana de viajes 13-17/10: CoS_Reporte_Voz.docx (nombre fijo = fileId fijo) para trabajar por voz sin Mac (13/10/2026)
-        ("lista_offline", lambda: __import__("lista_offline").run()),  # 15/10/2026: cada mañana un .xlsx NUEVO con fecha en 00_Global/_offline Tasks/ para trabajar sin conexion
+        ("lista_offline", lambda: __import__("lista_offline").run()),  # 15/10/2026: cada mañana un .xlsx NUEVO con fecha en 1_Hoy/_offline Tasks/ para trabajar sin conexion
     ]:
         if tipo == "ligera" and name not in ETAPAS_LIGERAS:
             continue

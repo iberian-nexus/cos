@@ -65,7 +65,7 @@ if not os.path.isdir(AICOS_ROOT):
 
 GLOBAL   = os.path.join(AICOS_ROOT, "00_Global")
 TODO     = os.path.join(GLOBAL, "master_todo.json")
-ARCHIV   = os.path.join(GLOBAL, "_archiv")
+ARCHIV   = os.path.join(AICOS_ROOT, "9_Archivo", "00_Global__archiv")  # D9
 BASE     = os.path.join(GLOBAL, "clickup_ingress")
 REVISAR  = os.path.join(BASE, "revisar")
 ESTADO   = os.path.join(BASE, "estado.json")
@@ -116,12 +116,20 @@ try:
     if not os.environ.get("AICOS_INGRESS_UMBRAL_NUEVA") and _cu.get("umbral_nueva") is not None:
         UMBRAL_NUEVA = float(_cu["umbral_nueva"])
     JUEZ = str(_cu.get("juez") or "scan").lower()
+    # 11/12/2026 (D3 activo, decision de Benjamin): con "espejo": "activo" ClickUp es el
+    # registro de EPH. Las tarjetas nuevas ya no las juzga ningun modelo: nacen como tarea
+    # salvo que parezcan duplicado de otra tarea viva (eso va a revisar y sale en Hoy).
+    ESPEJO = str(_cu.get("espejo") or "sombra").lower()
     if _cu.get("modelo") and not os.environ.get("AICOS_LLM_MODELO"):
         llm.MODELO = str(_cu["modelo"])
     if _cu.get("tope_llamadas_dia") and not os.environ.get("AICOS_LLM_TOPE_DIA"):
         llm.TOPE_DIA = int(_cu["tope_llamadas_dia"])
 except Exception:
     pass
+try:
+    ESPEJO
+except NameError:
+    ESPEJO = "sombra"
 MAX_CAND     = 12                   # candidatas que ve el modelo por tarea
 MAX_POR_PASE = 25                   # tareas nuevas tratadas por pasada
 VENTANA_DIAS = 14                   # primera pasada: cuanto mirar hacia atras
@@ -130,6 +138,7 @@ VENTANA_DIAS = 14                   # primera pasada: cuanto mirar hacia atras
 ENTRANTE = {
     "complete": "done", "completado": "done", "completed": "done",
     "done": "done", "cerrado": "done", "closed": "done",
+    "discard": "cancelled", "archived": "cancelled",
     "in progress": "in_progress", "en progreso": "in_progress", "en curso": "in_progress",
     "en espera": "waiting", "waiting": "waiting", "on hold": "waiting",
 }
@@ -334,7 +343,7 @@ SISTEMA = (
     "- 'ajena' (regla de Benjamin, 14/10/2026): una tarjeta [ACTA], [MAIL] o [WHATSAPP] "
     "asignada a Benjamin solo es suya si en la conversacion de origen se le menciona "
     "EXPRESAMENTE como quien tiene que hacerlo. Lee la descripcion (ORIGEN, QUE SE PIDE) y, "
-    "si la reunion esta en 00_Global/reuniones/, el pasaje de la transcripcion. Si la "
+    "si la reunion esta en 5_Reuniones/, el pasaje de la transcripcion. Si la "
     "accion la pidio o la asumio otra persona, o nadie se la encargo a Benjamin, la "
     "'ACCION PROPUESTA' de la tarjeta no basta: accion 'ajena', 'responsable' = quien "
     "debe hacerla segun la transcripcion (o null), y en 'motivo' la cita literal."
@@ -346,7 +355,74 @@ ESQUEMA = ('{"accion": "vincular" | "nueva" | "ignorar" | "ajena", '
            '"confianza": <numero 0..1>, "motivo": "<una frase>"}')
 
 
-def _preguntar(tarea_cu, cands):
+def _tokens_espejo(titulo):
+    s = unicodedata.normalize("NFKD", str(titulo or "")).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"^\s*(\[[^\]]{1,20}\]\s*)+", "", s)          # [ACTA], [MAIL]...
+    return set(re.findall(r"[a-z0-9]{4,}", s))
+
+
+def parecido_espejo(a, b):
+    """Solape de palabras (>=4 letras) sobre la mas corta. Si los dos titulos comparten
+    el prefijo de proyecto ('Iberdrola bp pulse · ...'), se compara lo que va detras:
+    mismo proyecto con pasos distintos no es duplicado."""
+    a, b = str(a or ""), str(b or "")
+    for sep in (" · ", " — ", " - "):
+        if sep in a and sep in b:
+            pa, pb = a.split(sep, 1), b.split(sep, 1)
+            if _tokens_espejo(pa[0]) == _tokens_espejo(pb[0]) and _tokens_espejo(pa[0]):
+                a, b = pa[1], pb[1]
+            break
+    A, B = _tokens_espejo(a), _tokens_espejo(b)
+    if len(A) < 2 or len(B) < 2:
+        return 0.0
+    return len(A & B) / min(len(A), len(B))
+
+
+UMBRAL_DUP_ESPEJO = 0.7
+
+
+def _decidir_espejo(tarea_cu, tareas):
+    """D3 activo (11/12/2026). Sin modelo. Devuelve una decision con el mismo formato que
+    el juez: nueva, vincular (tarea EPH viva SIN tarjeta y muy parecida), duplicado (tarea
+    EPH viva CON otra tarjeta y muy parecida: no se crea nada, va a revisar y a Hoy) o
+    cerrada (tarjeta ya cerrada que nunca estuvo en el CoS)."""
+    cid = str(tarea_cu.get("id"))
+    _st = str((tarea_cu.get("status") or {}).get("status") or "").lower()
+    # "stand by" es de tipo done en INBOX ACCIONES pero significa en espera (03/12/2026)
+    if _st not in ("stand by", "on hold", "en espera", "waiting") and _cerrada_en_cu(tarea_cu):
+        return {"accion": "cerrada", "confianza": 1.0,
+                "motivo": "tarjeta cerrada en ClickUp que nunca estuvo en el CoS"}
+    nombre = tarea_cu.get("name") or ""
+    mejor_libre, mejor_ocupada = (0.0, None), (0.0, None)
+    for t in tareas:
+        if t.get("ws") != WS_DESTINO or t.get("archivado") or \
+           t.get("estado") in ("done", "cancelled", "archived"):
+            continue
+        p = parecido_espejo(nombre, t.get("titulo"))
+        if p < UMBRAL_DUP_ESPEJO:
+            continue
+        ya = str(t.get("clickup_id") or "").strip()
+        if ya and ya != cid:
+            if p > mejor_ocupada[0]:
+                mejor_ocupada = (p, t)
+        elif not ya and p > mejor_libre[0]:
+            mejor_libre = (p, t)
+    if mejor_libre[1] is not None and mejor_libre[0] >= mejor_ocupada[0]:
+        t = mejor_libre[1]
+        return {"accion": "vincular", "tarea_cos": t.get("id"), "confianza": 1.0,
+                "motivo": "espejo: misma tarea EPH sin tarjeta (parecido %.2f)" % mejor_libre[0]}
+    if mejor_ocupada[1] is not None:
+        t = mejor_ocupada[1]
+        return {"accion": "duplicado", "tarea_cos": t.get("id"), "confianza": 1.0,
+                "tarjeta_existente": str(t.get("clickup_id")),
+                "motivo": "parece duplicado de %s «%s» (tarjeta %s, parecido %.2f)"
+                          % (t.get("id"), (t.get("titulo") or "")[:90], t.get("clickup_id"),
+                             mejor_ocupada[0])}
+    return {"accion": "nueva", "confianza": 1.0,
+            "motivo": "espejo D3: tarjeta EPH asignada a Benjamin sin tarea en el CoS"}
+
+
+def _preguntar(tarea_cu, cands, tareas=None):
     lineas = ["TAREA DE CLICKUP:",
               "  titulo: %s" % tarea_cu.get("name", ""),
               "  lista:  %s" % ((tarea_cu.get("list") or {}).get("name") or "?"),
@@ -365,6 +441,8 @@ def _preguntar(tarea_cu, cands):
     texto = "\n".join(lineas)
     if str(tarea_cu.get("id")) in DECIS_MANUAL:
         return DECIS_MANUAL[str(tarea_cu.get("id"))], None
+    if JUEZ == "espejo":
+        return _decidir_espejo(tarea_cu, tareas or []), None
     if JUEZ == "scan":
         # 02/10/2026: sin API. Decide el Scan (suscripcion). Mientras no haya
         # veredicto, la tarjeta espera en la cola y se reintenta: NO se sella.
@@ -414,6 +492,13 @@ def _archivar(carpeta, nombre):
 
 def _cerrada_en_cu(tc):
     st = tc.get("status") or {}
+    _nom = str(st.get("status") or "").lower()
+    if _nom in ("stand by", "on hold", "en espera", "waiting"):
+        return False        # stand by es de tipo done en INBOX ACCIONES, pero es espera
+    # 11/12/2026: discard, archived y Closed son de tipo "done" (no "closed") en INBOX
+    # ACCIONES. Sin esto el espejo dio de alta la tarjeta descartada 124ebdj6x81.
+    if str(st.get("type") or "").lower() == "done":
+        return True
     return str(st.get("type") or "").lower() == "closed" or \
         ENTRANTE.get(str(st.get("status") or "").lower()) in ("done", "cancelled") or \
         bool(tc.get("date_closed"))
@@ -472,7 +557,9 @@ def _escribir_cola_cu():
 def run():
     global JUEZ
     # 02/12/2026 (D7): al tope del juez, o sin clave, el juicio vuelve solo al Scan.
-    if JUEZ == "api" and not llm.disponible():
+    if ESPEJO == "activo":
+        JUEZ = "espejo"
+    elif JUEZ == "api" and not llm.disponible():
         JUEZ = "scan"
     try:
         with Cerrojo("clickup_puente"):
@@ -497,6 +584,14 @@ def _run():
         return {"ok": False, "motivo": "master_todo.json sin tareas: no toco nada"}
     estado, aviso_estado = leer_estado(ESTADO)
     vistos = estado.get("vistos") or {}
+    if ESPEJO == "activo":
+        # 11/12/2026: autocuracion. Tres tarjetas (124ebdj7rgh, 6x81, 6x86) quedaron en
+        # vistos apuntando a una tarea que no existe en el CoS: el alta se perdio por el
+        # camino y la tarjeta ya no volvia a mirarse. Si el destino no existe, se rejuzga.
+        _ids = {t.get("id") for t in tareas}
+        for _c, _v in list(vistos.items()):
+            if re.match(r"^(EPH|COS|WM|NEX)-", str(_v)) and _v not in _ids:
+                vistos[_c] = "rejuzgar"
 
     informe = {"generado": datetime.datetime.now().isoformat(timespec="seconds"),
                "consultadas": 0, "ya_enlazadas": 0, "vinculadas": 0,
@@ -653,7 +748,7 @@ def _run():
             continue
 
         cands = _candidatas(tc, tareas)
-        dec, motivo = _preguntar(tc, cands)
+        dec, motivo = _preguntar(tc, cands, tareas)
         if dec is None:
             if es_transitorio(motivo) or motivo == EN_COLA:
                 # 02/10/2026: la marca de agua NO puede pasar por encima de una
@@ -701,6 +796,24 @@ def _run():
                                     str(dec.get("motivo") or "")[:200])})
             vistos[cid] = "ajena"
             informe["revisar"] += 1
+            continue
+
+        if accion == "cerrada":
+            vistos[cid] = "cerrada_en_cu"
+            informe["detalle"].append({"clickup_id": cid, "accion": "cerrada",
+                                       "motivo": dec.get("motivo")})
+            continue
+
+        if accion == "duplicado":
+            _escribir(os.path.join(REVISAR, "%s_%s.json" % (sello, cid)),
+                      {"clickup_id": cid, "titulo": tc.get("name"), "url": tc.get("url"),
+                       "propuesta": dec, "tarea_cos": dec.get("tarea_cos"),
+                       "motivo": "posible tarjeta duplicada: %s. No se crea tarea. Si es la "
+                                 "misma, descartar esta tarjeta en ClickUp; si es otra, "
+                                 "pon 'nueva' en decisiones/." % dec.get("motivo")})
+            vistos[cid] = "revisar"
+            informe["revisar"] += 1
+            informe["duplicados_espejo"] = informe.get("duplicados_espejo", 0) + 1
             continue
 
         if accion == "ignorar" and conf >= UMBRAL:
@@ -788,11 +901,19 @@ def _run():
             reservados.append(nid)
             _accion, _fuente_accion = _accion_inicial(tc, token)
             est_cu = str((tc.get("status") or {}).get("status") or "").lower()
+            _est_nueva = ENTRANTE.get(est_cu, "inbox")
+            if est_cu in ("stand by",):
+                _est_nueva = "waiting"
             nueva = {
                 "id": nid, "ws": WS_DESTINO,
                 "titulo": tc.get("name") or "(sin titulo en ClickUp)",
-                "estado": ENTRANTE.get(est_cu, "inbox"),
-                "prioridad": (tc.get("priority") or {}).get("priority") or "Normal",
+                "estado": _est_nueva,
+                # 11/12/2026 (D9, pasada de control): ClickUp da la prioridad en minusculas
+                # (urgent/high/normal/low) y la base solo admite Critical/High/Normal/Low. Con el
+                # valor crudo el nucleo rechazaba el alta (CHECK de prioridad) y la tarea se perdia
+                # en la pasada siguiente: es la causa de las altas "perdidas por el camino".
+                "prioridad": {"urgent": "Critical", "high": "High", "normal": "Normal", "low": "Low"}.get(
+                    str((tc.get("priority") or {}).get("priority") or "normal").strip().lower(), "Normal"),
                 "origen": "clickup",
                 "clickup_id": cid,
                 "clickup_url": tc.get("url"),
@@ -936,6 +1057,24 @@ def _altas(tareas, token, informe):
             except ValueError:
                 pass
         if (t.get("creada") or "") < ALTAS_DESDE:
+            continue
+        # 11/12/2026 (D6 conectado, Benjamin): empresa sin confirmar = sin tarjeta, y la
+        # regla de ~/cos/cos/reglas/frontera.py (origen + nombres exclusivos de NEX y WM).
+        if t.get("ws_sin_confirmar"):
+            continue
+        try:
+            import sys as _sys
+            _c = os.path.expanduser("~/cos")
+            if _c not in _sys.path:
+                _sys.path.insert(0, _c)
+            from cos.reglas import frontera as _fr
+            from cos import config as _cfgcos
+            _okd6, _motd6 = _fr.puede_crear_tarjeta(t, _cfgcos.frontera())
+        except Exception as _e:
+            _okd6, _motd6 = False, "frontera D6 no disponible (%s): no se crea tarjeta" % _e
+        if not _okd6:
+            _retenidas.append({"id": t.get("id"), "titulo": (t.get("titulo") or "")[:120],
+                               "motivo": "D6: " + _motd6})
             continue
         # 19/11/2026 (Benjamin, COS-20261119-S1): segunda llave. El ws lo puede
         # haber puesto un modelo; ws_frontera mira el texto y el origen.

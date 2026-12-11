@@ -92,7 +92,8 @@ def normalizar_estado(valor):
             return e
     return SINONIMOS_ESTADO.get(k, valor)
 CAMPOS_UPD = {"estado", "titulo", "siguiente_accion", "comentario_benjamin", "nota_cos", "deadline",
-              "prioridad", "entregable", "documento_revisar", "duracion_min", "enlace"}
+              "prioridad", "entregable", "documento_revisar", "duracion_min", "enlace",
+              "ws", "ws_sin_confirmar"}   # 11/12/2026 (D6): Benjamin confirma o corrige la empresa
 CAMPOS_ADD = CAMPOS_UPD | {"ws", "titulo", "dependencias"}
 RE_FECHA   = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 RE_NO      = re.compile(r"\]\s*NO desde el Tablero", re.I)
@@ -242,7 +243,7 @@ PRIO_PESO = {"Critical": 3, "High": 2, "Normal": 1, "Low": 0}
 def _salud_rojos():
     try:
         import openpyxl
-        wb = openpyxl.load_workbook(os.path.join(GLOBAL, "Tablero_Tareas.xlsx"), read_only=True)
+        wb = openpyxl.load_workbook(os.path.join(ROOT, "1_Hoy", "Tablero_Tareas.xlsx"), read_only=True)
         return [" · ".join(str(c) for c in r[1:] if c) for r in wb["🩺 Salud"].iter_rows(values_only=True)
                 if r and r[0] == "🔴"]
     except Exception as e:

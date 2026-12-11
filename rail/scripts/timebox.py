@@ -42,7 +42,7 @@ TODO       = os.path.join(GLOBAL, "master_todo.json")
 DISPO      = os.path.join(GLOBAL, "availability.json")
 SELLO      = os.path.join(GLOBAL, "timebox_estado.json")
 AVISO      = os.path.join(GLOBAL, "timebox_aviso.json")
-INFORME    = os.path.join(GLOBAL, "TIMEBOX.md")
+INFORME    = os.path.join(AICOS_ROOT, "1_Hoy", "TIMEBOX.md")  # D9
 TOKENS_DIR = os.path.join(AICOS_LOCAL, "tokens")
 CLIENT_SECRET = os.path.join(AICOS_LOCAL, "client_secret.json")
 

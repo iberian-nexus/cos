@@ -36,6 +36,8 @@ ESCRITURA
   Solo borra bloques propios (marca o titulo '⏳ 📞' / '⏳ 💬'); nunca eventos ajenos ni los del timebox.
 """
 import os, re, sys, json, datetime
+import html as _html
+from urllib.parse import quote as _quote
 
 from config import load_config, AICOS_ROOT, log, jornada
 
@@ -451,6 +453,118 @@ def _colocar(segs, tipo, minstart):
     return None
 
 
+# 11/12/2026 (Benjamin): "los mensajes de WhatsApp deberian tener un enlace para que se abra solo" y
+# "un repaso de lo que ha pasado con el cliente unos 20-30 min. antes de la entrada en el calendario".
+# El enlace es wa.me con el texto ya escrito: abre el chat, nunca envia. Con enlace, la descripcion va en HTML.
+def _tel_wa(t):
+    if re.search(r"err[oó]ne|sin tel|no v[aá]lid", str(t or ""), re.I):
+        return ""
+    d = re.sub(r"\D", "", str(t or ""))
+    if len(d) == 9:
+        d = "34" + d
+    return d if len(d) >= 11 else ""
+
+
+def _wa_link(l, texto):
+    tel = _tel_wa(l.get("tel"))
+    if not tel or not texto:
+        return ""
+    return "https://wa.me/%s?text=%s" % (tel, _quote(texto))
+
+
+def _desc_html(desc, l, texto):
+    """Descripcion del bloque. Con telefono y texto: enlace arriba y el resto en HTML. Sin ellos: texto plano."""
+    link = _wa_link(l, texto)
+    if not link:
+        return desc
+    return '<a href="%s">▶ Abrir en WhatsApp con el texto</a><br><br>%s' % (
+        _html.escape(link, quote=True), _html.escape(desc).replace("\n", "<br>"))
+
+
+def _repaso(l, h, wa_l, ahora, creado):
+    """Resumen de lo que ha pasado con el lead hasta ahora (Excel + chat de WhatsApp)."""
+    lin = ["REPASO (%s)" % ahora.strftime("%d/%m %H:%M"),
+           "Estado: %s · próxima acción: %s%s" % (l["estado"], str(l["accion"] or "sin anotar")[:160],
+                                                  (" (%s)" % l["proxima"].strftime("%d/%m")) if l.get("proxima") else "")]
+    movs = []
+    for x in h[-5:]:
+        f = x["fecha"] if isinstance(x["fecha"], datetime.datetime) else None
+        movs.append((f, "· %s %s %s: %s%s" % (f.strftime("%d/%m %H:%M") if f else "", x.get("canal") or "", x["quien"],
+                                              str(x.get("que") or "")[:140], (" → " + str(x["res"])[:50]) if x.get("res") else "")))
+    lin += [t for _, t in movs]
+    ult = max([f for f, _ in movs if f] or [None], key=lambda f: f or datetime.datetime.min) if movs else None
+    msgs = (wa_l or {}).get("mensajes") or []
+    if msgs:
+        lin.append("Chat de WhatsApp (últimos %d):" % len(msgs[-6:]))
+        for m in msgs[-6:]:
+            try:
+                f = datetime.datetime.fromisoformat(m["fecha"]).replace(tzinfo=None)
+            except Exception:
+                f = None
+            lin.append("· %s %s: %s" % (f.strftime("%d/%m %H:%M") if f else "", m.get("quien"), str(m.get("texto") or "").replace("\n", " / ")[:170]))
+            if f and (not ult or f > ult):
+                ult = f
+        if msgs[-1].get("quien") == "Lead":
+            lin.append("⚠ El último mensaje del chat es del lead: mira si ya lo contestaste.")
+    if creado and ult and ult > creado:
+        lin.append("⚠ Hay actividad nueva desde que se creó este bloque (%s). Comprueba que el paso sigue valiendo." % creado.strftime("%d/%m %H:%M"))
+    return "\n".join(lin)
+
+
+def _refrescar_proximos(ahora):
+    """Unos 20-30 min antes de cada bloque propio de lead, reescribe su descripcion con el repaso y el brief al dia.
+    Una vez por bloque (marca privada 'repaso' = su hora de inicio). No cambia ni borra bloques: solo la descripcion."""
+    from zoneinfo import ZoneInfo
+    svc = _servicio()
+    r = svc.events().list(calendarId=CALENDAR, timeMin=ahora.astimezone().isoformat(),
+                          timeMax=(ahora + datetime.timedelta(minutes=40)).astimezone().isoformat(),
+                          singleEvents=True, maxResults=50).execute()
+    cand = []
+    for ev in r.get("items", []):
+        priv = (ev.get("extendedProperties", {}).get("private", {}) or {})
+        ini = ev.get("start", {}).get("dateTime", "")
+        if priv.get("cos_llamada") != "1" or not priv.get("lead") or not ini:
+            continue
+        mins = (datetime.datetime.fromisoformat(ini).replace(tzinfo=None) - ahora).total_seconds() / 60
+        if 3 < mins <= 36 and priv.get("repaso") != ini:
+            cand.append((ev, priv, ini))
+    if not cand:
+        return 0
+    ruta = _ruta_excel()
+    if not ruta:
+        return 0
+    leads, hist = _leer(ruta)
+    wa = _wa()
+    por_id = {l["id"]: l for l in leads}
+    hoy = ahora.date()
+    n = 0
+    for ev, priv, ini in cand:
+        l = por_id.get(priv["lead"])
+        if not l:
+            continue
+        try:
+            creado = datetime.datetime.fromisoformat(ev["created"].replace("Z", "+00:00")).astimezone(
+                ZoneInfo("Europe/Madrid")).replace(tzinfo=None)
+        except Exception:
+            creado = None
+        h = hist.get(l["id"], [])
+        rep = _repaso(l, h, wa.get(l["id"]), ahora, creado)
+        p, mot = _paso(l, h, hoy)
+        if p:
+            texto = _wa_si_no_contesta(p, l)
+            desc = rep + "\n\n" + _brief(p, l, h, wa)
+        else:
+            texto = ""
+            desc = ("⚠ El Excel ya no pide este paso (%s). Si es así, puedes borrar el bloque.\n\n" % mot) + rep + \
+                   "\n\nExcel: %s" % l["id"]
+        priv2 = dict(priv, repaso=ini)
+        svc.events().patch(calendarId=CALENDAR, eventId=ev["id"],
+                           body={"description": _desc_html(desc, l, texto),
+                                 "extendedProperties": {"private": priv2}}).execute()
+        n += 1
+    return n
+
+
 def _servicio():
     import timebox
     return timebox._servicio()
@@ -532,6 +646,13 @@ def run(dry=False):
         nm = ahora.hour * 60 + ahora.minute
         if not (HORA_MIN <= nm <= HORA_MAX):
             return {"ok": True, "motivo": "fuera de ventana"}
+    if not dry:
+        try:
+            nrep = _refrescar_proximos(ahora)
+            if nrep:
+                log("galaxia31_llamadas: %d bloque(s) con repaso al dia" % nrep)
+        except Exception as e:
+            log("galaxia31_llamadas: repaso previo fallo (%s)" % e)
     ruta = _ruta_excel()
     if not ruta:
         return {"ok": False, "motivo": "no encuentro " + EXCEL}
@@ -705,7 +826,7 @@ def run(dry=False):
             continue
         if ev:
             continue
-        body = {"summary": titulo, "description": _brief(p, l, hist.get(p["id"], []), wa),
+        body = {"summary": titulo, "description": _desc_html(_brief(p, l, hist.get(p["id"], []), wa), l, _wa_si_no_contesta(p, l)),
                 "start": {"dateTime": "%sT%s:00" % (dia.isoformat(), _hhmm(a)), "timeZone": "Europe/Madrid"},
                 "end": {"dateTime": "%sT%s:00" % (dia.isoformat(), _hhmm(b)), "timeZone": "Europe/Madrid"},
                 "extendedProperties": {"private": {"cos_llamada": "1", "lead": p["id"], "tipo": p["tipo"]}}}

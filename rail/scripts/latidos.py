@@ -10,7 +10,7 @@ tampoco hay estado ni duracion que leer. Opcion B del 20/11: medir por SALIDA.
 
 Que hace
 --------
-1. Lee la tabla F2 («Tabla de latidos») del inventario vigente de 00_Global
+1. Lee la tabla F2 («Tabla de latidos») del inventario vigente de 3_Sistema (D9)
    (el unico `*_CoS_Inventario_Contratos_v*.md`, nunca uno de archiv/).
 2. Para cada sesion ENCENDIDA y medible, busca el fichero huella mas reciente
    que casa con sus patrones y calcula las horas desde entonces.
@@ -79,6 +79,9 @@ def base_dir() -> Path:
 # Prefijo usado en la tabla  ->  carpeta real bajo la raiz de AI-CoS.
 RAICES = {
     "00_Global": "00_Global",
+    "3_Sistema": "3_Sistema",   # D9 (11/12/2026): partes del Medico y auditorias
+    "1_Hoy": "1_Hoy",
+    "WS_WhyMalaga": "WS_WhyMalaga",
     # 04/12/2026 (instalacion): todo_deltas, scans y Briefs viven dentro de 00_Global,
     #     no en la raiz de AI-CoS. Con la ruta del parche el Executor salia sin_resolver.
     "todo_deltas": "00_Global/todo_deltas",
@@ -146,8 +149,8 @@ CABECERA_F2 = "Tabla de latidos"
 
 
 def inventario_vigente(base: Path):
-    """El unico *_CoS_Inventario_Contratos_v*.md de 00_Global (nunca archiv/)."""
-    carpeta = base / "00_Global"
+    """El unico *_CoS_Inventario_Contratos_v*.md de 3_Sistema (D9; nunca 9_Archivo)."""
+    carpeta = base / "3_Sistema"
     cand = sorted(
         p for p in carpeta.glob("*" + PAT_INVENTARIO) if p.is_file()
     )
@@ -276,7 +279,7 @@ def main(argv=None) -> int:
         inv = inventario_vigente(base)
         if inv is None:
             datos["aviso"] = (
-                "No hay ningun *_CoS_Inventario_Contratos_v*.md en 00_Global: "
+                "No hay ningun *_CoS_Inventario_Contratos_v*.md en 3_Sistema: "
                 "sin tabla F2 no se puede medir."
             )
         else:

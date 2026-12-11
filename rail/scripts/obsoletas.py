@@ -107,7 +107,7 @@ def construir(hoy=None):
             # SOLO si hay evidencia posterior fuerte (acta o correo con >=2 entidades).
             t["_motivo_cand"] = "evidencia"
             cands.append(t)
-    actas = sorted(glob.glob(os.path.join(G, "reuniones", "2026*.md")))
+    actas = sorted(glob.glob(os.path.join(ROOT, "5_Reuniones", "2026*.md")))
     correos = []
     try:
         for l in open(os.path.join(G, "evidencia_correo.jsonl")):

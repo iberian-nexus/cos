@@ -3,7 +3,7 @@
 
 Cuando el filtro de confidencialidad retiene un entregable por un falso positivo
 (p. ej. "Iberian Nexus" dentro de un documento de EPH), el Medico lo reescribe, lo
-libera y apunta la sustitucion en 00_Global/S4_redaccion_neutra.jsonl. Este modulo
+libera y apunta la sustitucion en 2_Ajustes/S4_redaccion_neutra.jsonl. Este modulo
 aplica esas sustituciones EXACTAS al contenido de todo entregable de EPH o WM antes
 de que pase el filtro, para que el mismo fallo no vuelva, venga del proceso que venga.
 
@@ -19,7 +19,7 @@ import datetime, json, os, re
 from config import AICOS_ROOT, log
 
 GLOBAL = os.path.join(AICOS_ROOT, "00_Global")
-REGLAS = os.path.join(GLOBAL, "S4_redaccion_neutra.jsonl")
+REGLAS = os.path.join(AICOS_ROOT, "2_Ajustes", "S4_redaccion_neutra.jsonl")  # D9
 REGISTRO = os.path.join(GLOBAL, "S4_redaccion_log.jsonl")
 _CACHE = {"mtime": None, "reglas": []}
 

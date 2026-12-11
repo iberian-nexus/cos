@@ -6,7 +6,17 @@
   "pipeline": {
     "_nota": "02/12/2026: launchd arranca cada 10 min. Pasada completa cada minutos_completa; entre medias, en la franja, pasada ligera (correo nuevo, juez, jobs, entregas, deltas, Tablero). Fuera de la franja solo las completas. Ver run_pipeline._tipo_pasada.",
     "minutos_completa": 30,
-    "franja_ligera": {"dias": [0, 1, 2, 3, 4], "desde": "08:00", "hasta": "20:00"}
+    "franja_ligera": {
+      "dias": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "desde": "08:00",
+      "hasta": "20:00"
+    }
   },
   "calendar_map": {
     "benjamin@iberian-nexus.com": "NEXUS",
@@ -145,7 +155,9 @@
     "dias_tarjeta_quieta": 14,
     "karteileichen_escribe_en_clickup": false,
     "_revision_karteileichen": "2026-10-04: decidir si la cesta 'paradas' va tambien como comentario en la tarjeta (lo veria Xavi)",
-    "juez": "api"
+    "juez": "api",
+    "espejo": "activo",
+    "_espejo": "11/12/2026 D3 activo (Benjamin): tarjetas EPH nuevas nacen como tarea sin modelo; posibles duplicados a revisar y Hoy. Volver: espejo = sombra."
   },
   "timebox": {
     "_nota": "Timeboxing (22/09/2026). Cada tarde se reservan hasta 3 bloques para el dia SIGUIENTE: la tarea mas importante y dos revisiones de 20 min de entregables en estado review. Se escribe SOLO en el calendario de IBN, con prefijo ⏳ y marcados como LIBRES.",
@@ -216,5 +228,11 @@
       "15:00"
     ],
     "_australia": "Regla del 08/10/2026 (sin cambio): con contacto en Australia la franja de mail_triage arranca a las 08:00 salvo lunes y miercoles. Se aplica como min(inicio de la jornada, 08:00)."
+  },
+  "limpieza": "activo",
+  "_limpieza": "11/12/2026 D4 activo (Benjamin): lo caducado y los audios >90 dias se mueven a 9_Archivo/<mes>/limpieza_D4, nada se borra. Volver: sombra.",
+  "reuniones": {
+    "juez": "api",
+    "_nota": "11/12/2026 D7 (Benjamin): las transcripciones las juzga el Mac (reuniones_juez.py). Volver: juez = scan."
   }
 }

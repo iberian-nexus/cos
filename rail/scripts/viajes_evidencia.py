@@ -212,7 +212,7 @@ def _evidencias(desde, fuentes):
                            "texto": m.group(3).replace("_", " "),
                            "referencia": "grabación «%s» transcrita el %s" % (
                                m.group(3).replace("_", " "), d.strftime("%d/%m/%Y")),
-                           "origen_evidencia": "00_Global/reuniones/" + fn})
+                           "origen_evidencia": "5_Reuniones/" + fn})
             fuentes["reuniones"] = {"ok": True, "transcripciones": len(ts)}
         except Exception as e:
             fuentes["reuniones"] = {"ok": False, "motivo": str(e)}

@@ -13,7 +13,7 @@
              borrador del CoS solo si su huella sigue intacta (13/11/2026).
 - borrar_borrador: {"type":"borrar_borrador","account":"eph|wm|nex","draft_id","hash",
              "motivo","evidencia"} -> borra un borrador del CoS solo si su huella
-             sigue intacta; el texto queda en 00_Global/archiv/borradores_cos_retirados.jsonl
+             sigue intacta; el texto queda en 9_Archivo/00_Global_archiv/borradores_cos_retirados.jsonl
              (13/11/2026, excepcion a S3; ver borradores_cos.py).
 - build:    {"type":"build","format","ws","destino",...} -> binario construido por el Mac
 - traer:    {"type":"traer","fichero":"<nombre>"} -> copia el fichero a 00_Global/_traidos/
@@ -105,8 +105,10 @@ def _resolver_adjunto(rel, cuenta):
     marca = _WS_NOMBRE.get(m.group(1).upper()) if m else None
     if marca and marca != WS_DE_CUENTA.get(cuenta):
         return None, "es material %s y la cuenta es %s (S4)" % (marca.upper(), cuenta)
-    if r.split("/")[0] == "00_Global":
-        base = os.path.join(AICOS_ROOT, "00_Global"); r = r.split("/", 1)[1] if "/" in r else ""
+    cab = r.split("/")[0]
+    # 11/12/2026: las entregas directas de NEX viven en WS_IberianNexus (decision de Benjamin).
+    if cab == "00_Global" or (cab == "WS_IberianNexus" and cuenta == "nex"):
+        base = os.path.join(AICOS_ROOT, cab); r = r.split("/", 1)[1] if "/" in r else ""
     else:
         try:
             base = _base_ws(cuenta)
@@ -210,6 +212,25 @@ def _draft(svc, job):
         log("draft: %s" % nota_hilo)
         if hid:
             job = dict(job, thread_id=hid)
+    # 11/12/2026 (Benjamin): Gmail enseña un solo borrador por hilo. Si en este hilo ya
+    # hay un borrador del CoS sin tocar (p. ej. el automatico del triaje) y llega otro
+    # (de un chat, del Executor), el nuevo no se veia. Ahora el viejo se retira despues
+    # de crear el nuevo, con la misma comprobacion de huella que "reemplaza". Si Benjamin
+    # lo toco, no se retira y se dice en el resultado.
+    viejos_hilo, tocados_hilo = [], []
+    if not rem and job.get("thread_id"):
+        try:
+            for _e in list((borradores_cos._reg().get("borradores") or {}).values()):
+                if _e.get("estado") != "abierto" or _e.get("thread_id") != job["thread_id"] \
+                   or _e.get("cuenta") != job.get("account"):
+                    continue
+                _ok, _mot, _b, _ee = borradores_cos.comprobar(svc, job.get("account"), _e.get("draft_id"), _e.get("hash"))
+                if _ok:
+                    viejos_hilo.append((_b, _ee))
+                elif _b is not None:          # existe pero Benjamin lo toco
+                    tocados_hilo.append(_e.get("draft_id"))
+        except Exception as _x:
+            log("draft: no pude mirar borradores previos del hilo %s (%s)" % (job.get("thread_id"), _x))
     adjuntos, faltas = _cargar_adjuntos(job)
     cuerpo = ("\n".join(faltas) + "\n\n" + job["body"]) if faltas else job["body"]
     th = None
@@ -266,6 +287,15 @@ def _draft(svc, job):
             nota_rem = " reemplaza %s" % rem.get("draft_id")
         except Exception as e:
             nota_rem = " (nuevo creado; NO pude retirar %s: %s)" % (rem.get("draft_id"), str(e)[:100])
+    for _b, _ee in viejos_hilo:
+        try:
+            borradores_cos._retirar(svc, job.get("account"), _b, _ee, "sustituido por un borrador nuevo en el mismo hilo",
+                                    job.get("_fichero") or "job draft", sustituto=(res or {}).get("id"))
+            nota_rem += " retira %s (mismo hilo)" % _ee.get("draft_id")
+        except Exception as e:
+            nota_rem += " (NO pude retirar %s: %s)" % (_ee.get("draft_id"), str(e)[:80])
+    if tocados_hilo:
+        nota_rem += " (en el hilo queda otro borrador tocado por Benjamin: %s)" % ", ".join(map(str, tocados_hilo))
     if job.get("task_id") and hilo:
         try:
             ts = datetime.datetime.now()

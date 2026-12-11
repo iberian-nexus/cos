@@ -1,6 +1,6 @@
 """lista_offline.py — Lista de tareas para trabajar SIN CONEXION (15/10/2026, encargo de Benjamin).
 
-Cada mañana (primera pasada desde las 06:00) deja en 00_Global/_offline Tasks/ un .xlsx NUEVO
+Cada mañana (primera pasada desde las 06:00) deja en 1_Hoy/_offline Tasks/ un .xlsx NUEVO
 con la fecha en el nombre. Nunca reescribe uno existente: lo que Benjamin edita offline no se pisa.
 Benjamin toma el de fecha más reciente.
 
@@ -8,15 +8,15 @@ Columnas A-D: ID · Hecho X/C · Comentario · Ejecutar X.
 02/12/2026 (D8, Entrada_CoS retirada): al volver la conexión, Benjamin pega las filas marcadas
 en un chat (/siguiente-tarea-cos) y el CoS las pasa a deltas. Este script no lee lo que escribe aquí.
 
-Ficheros de más de GUARDAR días -> _offline Tasks/archiv/ (S3: mover, nunca borrar).
+Ficheros de más de GUARDAR días -> 9_Archivo/offline_Tasks/ (S3: mover, nunca borrar; D9).
 """
 import os, sys, shutil, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sesion_delta as sd
 import reporte_voz as rv
 
-CARPETA = os.path.join(sd.GLOBAL, "_offline Tasks")
-ARCHIVO = os.path.join(CARPETA, "archiv")
+CARPETA = os.path.join(sd.ROOT, "1_Hoy", "_offline Tasks")  # D9
+ARCHIVO = os.path.join(sd.ROOT, "9_Archivo", "offline_Tasks")  # D9
 HORA_MIN = 6
 GUARDAR = 7
 

@@ -18,7 +18,7 @@ from config import AICOS_ROOT, log
 
 GLOBAL    = os.path.join(AICOS_ROOT, "00_Global")
 SALIDA    = os.path.join(GLOBAL, "entidades.json")
-OVERRIDES = os.path.join(GLOBAL, "entidades_overrides.jsonl")
+OVERRIDES = os.path.join(AICOS_ROOT, "2_Ajustes", "entidades_overrides.jsonl")  # D9
 MASTER    = os.path.join(GLOBAL, "master_todo.json")
 DIGESTS   = {"EPH": os.path.join(AICOS_ROOT, "WS_Ephemerall", "inbox_digest.json"),
              "WM":  os.path.join(AICOS_ROOT, "WS_WhyMalaga", "inbox_digest.json")}

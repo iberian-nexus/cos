@@ -18,7 +18,7 @@ Piezas:
 - job {"type":"borrar_borrador","account":"eph|wm|nex","draft_id","hash",
        "motivo","evidencia"}: lo procesa deep_dive. Solo borra si el borrador
   esta en el registro y la huella actual == hash. Antes de borrar guarda el
-  texto entero en 00_Global/archiv/borradores_cos_retirados.jsonl.
+  texto entero en 9_Archivo/00_Global_archiv/borradores_cos_retirados.jsonl.
 - job draft con "reemplaza": {"draft_id","hash"}: reescritura. deep_dive
   comprueba la huella ANTES de crear el nuevo; si no coincide no crea nada.
   Si coincide, crea el nuevo (con su huella) y retira el viejo igual que arriba.
@@ -31,7 +31,7 @@ from config import AICOS_ROOT, log
 G = os.path.join(AICOS_ROOT, "00_Global")
 REGISTRO = os.path.join(G, "borradores_cos.json")
 ESTADO = os.path.join(G, "borradores_cos_estado.json")
-RETIRADOS = os.path.join(G, "archiv", "borradores_cos_retirados.jsonl")
+RETIRADOS = os.path.join(AICOS_ROOT, "9_Archivo", "00_Global_archiv", "borradores_cos_retirados.jsonl")  # D9
 CADA_HORAS = 2          # la etapa run() solo trabaja cada 2 h
 MAX_POR_PASADA = 250
 DIAS_OLVIDO = 30        # desaparecidos/retirados salen del registro a los 30 dias

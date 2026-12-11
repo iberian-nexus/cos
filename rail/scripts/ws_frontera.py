@@ -92,7 +92,7 @@ def registrar(tarea_id, donde, hits, titulo=None):
 # procedencia: el ws lo pone un modelo por el tema (asi entro la de Mexico).
 # Las notas de Gemini de la cuenta EPH si la traen (calendario de Ephemerall).
 # Sin fichero de origen localizable tambien se pide confirmacion (falla cerrado).
-REUNIONES = os.path.join(GLOBAL, "reuniones")
+REUNIONES = os.path.join(AICOS_ROOT, "5_Reuniones")  # D9
 CONFIRMADAS = os.path.join(GLOBAL, "clickup_ingress", "altas_confirmadas.json")
 _RE_FICH = re.compile(r"(\d{8}_\d{4}_[A-Za-z0-9_\-.\u00c0-\u017f]+)")
 

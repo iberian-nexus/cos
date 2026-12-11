@@ -76,7 +76,7 @@ def _hoja_feedback(ws):
 # TRANSPORTE determinista (Ley 2): localiza las fuentes de la weekly de la semana,
 # vuelca la hoja vigente del tracker en texto y recoge el ultimo cierre. El LLM
 # solo interpreta.
-REUNIONES = os.path.join(AICOS_ROOT, "00_Global", "reuniones")
+REUNIONES = os.path.join(AICOS_ROOT, "5_Reuniones")  # D9
 GLOBAL = os.path.join(AICOS_ROOT, "00_Global")
 AVAIL = os.path.join(GLOBAL, "availability.json")
 _RE_WEEKLY = re.compile(r"weekly", re.I)

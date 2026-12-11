@@ -34,7 +34,7 @@ QUEUE_DIR = os.path.join(AICOS_ROOT, "00_Global", "deliver_queue")
 ERROR_DIR = os.path.join(QUEUE_DIR, "error")
 RETENIDOS_DIR = os.path.join(QUEUE_DIR, "retenidos")
 ENTIDADES = os.path.join(AICOS_ROOT, "00_Global", "entidades.json")
-OVERRIDES = os.path.join(AICOS_ROOT, "00_Global", "entidades_overrides.jsonl")
+OVERRIDES = os.path.join(AICOS_ROOT, "2_Ajustes", "entidades_overrides.jsonl")  # D9
 
 # P08 (06/08/2026) — filtro de confidencialidad S4 antes de entregar.
 # Dos redes: (1) patron de IDs de tarea ajenos al destino (cero mantenimiento;
@@ -381,7 +381,7 @@ def _retener(binario, sidecar, hits):
             ws = json.load(open(sidecar_dst)).get("ws") if sidecar_dst else None
         except Exception:
             pass
-        f.write("Si es un falso positivo, anade a 00_Global/entidades_overrides.jsonl estas lineas\n"
+        f.write("Si es un falso positivo, anade a 2_Ajustes/entidades_overrides.jsonl estas lineas\n"
                 "(una por termino; la siguiente pasada re-evalua retenidos/ y lo suelta si ya sale limpio):\n")
         for h in hits:
             if h["tipo"] == "id_tarea":

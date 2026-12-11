@@ -12,7 +12,7 @@ MASTER = os.path.join(GLOBAL, "master_todo.json")
 DELTAS = os.path.join(GLOBAL, "todo_deltas")
 APPLIED = os.path.join(DELTAS, "applied")
 RECHAZADOS = os.path.join(DELTAS, "rechazados")
-BACKUPS = os.path.join(AICOS_ROOT, "_archiv", "master_backups")
+BACKUPS = os.path.join(AICOS_ROOT, "9_Archivo", "raiz__archiv", "master_backups")  # D9
 
 WS_CONOCIDOS = {"EPH", "WM", "NEX", "NEXUS", "COS", "TRD", "TRADING", "PERSONAL"}
 ESTADOS_CONOCIDOS = {"inbox", "next", "in_progress", "waiting", "review", "done",

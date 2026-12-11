@@ -36,7 +36,7 @@ from puente_util import (Cerrojo, PuenteError, leer_json_estricto, leer_estado,
 
 GLOBAL   = os.path.join(AICOS_ROOT, "00_Global")
 TODO     = os.path.join(GLOBAL, "master_todo.json")
-ARCHIV   = os.path.join(GLOBAL, "archiv")
+ARCHIV   = os.path.join(AICOS_ROOT, "9_Archivo", "00_Global_archiv")  # D9
 SELLO    = os.path.join(GLOBAL, "compactar_todo_estado.json")
 
 DIAS_GRACIA = 10

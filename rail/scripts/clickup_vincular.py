@@ -32,7 +32,7 @@ if not os.path.isdir(AICOS_ROOT):
 GLOBAL    = os.path.join(AICOS_ROOT, "00_Global")
 TODO      = os.path.join(GLOBAL, "master_todo.json")
 PROPUESTAS= os.path.join(GLOBAL, "clickup_vinculos_propuestos.json")
-ARCHIV    = os.path.join(GLOBAL, "_archiv")
+ARCHIV    = os.path.join(AICOS_ROOT, "9_Archivo", "00_Global__archiv")  # D9
 
 API = "https://api.clickup.com/api/v2"
 WORKSPACE = "9015492016"          # EPHEMERALL GROUP. La misma frontera que clickup_push.
