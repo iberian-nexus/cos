@@ -55,3 +55,12 @@ class Entregas(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PalabraCompleta(unittest.TestCase):
+    def test_mila_no_salta_en_familia(self):
+        from cos.reglas import frontera as f
+        cfg = {"exclusivos": {"NEX": ["Mila"], "WM": []}}
+        self.assertEqual(f.nombres_ajenos("plan familiar similar", "EPH", cfg), [])
+        self.assertEqual(f.nombres_ajenos("llamar a Mila mañana", "EPH", cfg), ["Mila"])
+

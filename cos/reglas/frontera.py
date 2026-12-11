@@ -8,7 +8,7 @@
 4. Destino compartido con terceros: el filtro de nombres RETIENE. Destino que solo ve
    Benjamin: el filtro AVISA y deja pasar.
 """
-import unicodedata
+import re, unicodedata
 
 ORIGENES_CON_CUENTA = ("correo", "calendario", "gemini", "borrador")
 ORIGENES_SIN_EMPRESA = ("grabacion", "voz", "chat", "whatsapp_sin_marcar")
@@ -32,8 +32,9 @@ def empresa_por_origen(origen, cuenta=None, marcada=None, cfg=None):
 def nombres_ajenos(texto, empresa, cfg):
     """Nombres exclusivos de OTRA empresa que aparecen en el texto."""
     t = _n(texto)
+    # 11/12/2026: palabra completa. Con 'in', "Mila" saltaba en "familia" o "similar".
     return [n for ws, lista in cfg["exclusivos"].items() if ws != empresa
-            for n in lista if _n(n) in t]
+            for n in lista if re.search(r"(?<![a-z0-9])" + re.escape(_n(n)) + r"(?![a-z0-9])", t)]
 
 
 def puede_crear_tarjeta(tarea, cfg):
