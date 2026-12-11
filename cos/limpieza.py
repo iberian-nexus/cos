@@ -80,16 +80,53 @@ def inventario(raiz, ahora=None):
     return res
 
 
-def pasada(raiz, carpeta_salida, ahora=None):
+def aplicar(raiz, r, ahora=None, audios=True):
+    """D4 activo (11/12/2026, decisión de Benjamin): nada se borra (S3 vigente). Lo que
+    caducó (borrar y archivar) y los audios de más de AUDIO_DIAS días se MUEVEN a
+    9_Archivo/<AAAA-MM>/limpieza_D4/<ruta relativa>. Cada movimiento queda en
+    4_Maquina/limpieza_aplicada.jsonl. Devuelve (movidos, errores)."""
+    ahora = ahora or datetime.now()
+    destino_base = os.path.join(raiz, "9_Archivo", ahora.strftime("%Y-%m"), "limpieza_D4")
+    rutas = [x["ruta"] for x in r["borrar"] + r["archivar"]]
+    if audios:
+        rutas += list(r.get("audios_candidatos_sin_control") or [])
+    movidos, errores = 0, []
+    log = os.path.join(raiz, "4_Maquina", "limpieza_aplicada.jsonl")
+    with open(log, "a", encoding="utf-8") as lg:
+        for rel in rutas:
+            if rel.startswith("9_Archivo") or ".." in rel.split(os.sep):
+                continue
+            src = os.path.join(raiz, rel)
+            if not os.path.isfile(src):
+                continue
+            dst = os.path.join(destino_base, rel)
+            if os.path.exists(dst):
+                base, ext = os.path.splitext(dst)
+                dst = "%s_%s%s" % (base, ahora.strftime("%H%M%S"), ext)
+            try:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                os.replace(src, dst)
+                movidos += 1
+                lg.write(json.dumps({"fecha": ahora.isoformat(timespec="seconds"), "de": rel,
+                                     "a": os.path.relpath(dst, raiz)}, ensure_ascii=False) + "\n")
+            except OSError as e:
+                errores.append("%s: %s" % (rel, e))
+    return movidos, errores
+
+
+def pasada(raiz, carpeta_salida, ahora=None, activo=False):
     ahora = ahora or datetime.now()
     r = inventario(raiz, ahora)
     r["generado"] = ahora.isoformat(timespec="seconds")
-    r["modo"] = "sombra"
+    r["modo"] = "activo" if activo else "sombra"
+    if activo:
+        r["movidos"], r["errores"] = aplicar(raiz, r, ahora)
     por_tipo = {}
     for x in r["borrar"]:
         por_tipo[x["tipo"]] = por_tipo.get(x["tipo"], 0) + 1
     md = ["# Limpieza en sombra (D4)", "",
-          "Generado %s. Solo informe: no se ha borrado ni movido nada." % r["generado"], "",
+          ("Generado %s. Modo activo desde el 11/12/2026: nada se borra; %d ficheros movidos a 9_Archivo/<mes>/limpieza_D4 (registro en limpieza_aplicada.jsonl)." % (r["generado"], r.get("movidos", 0))
+           if activo else "Generado %s. Solo informe: no se ha borrado ni movido nada." % r["generado"]), "",
           "| Acción | Ficheros |", "|---|---|"]
     for t, n in sorted(por_tipo.items()):
         md.append("| Borraría (%s) | %d |" % (t, n))
@@ -105,5 +142,8 @@ def pasada(raiz, carpeta_salida, ahora=None):
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(txt)
         os.replace(tmp, os.path.join(carpeta_salida, nombre))
+    if activo:
+        return {"ok": not r["errores"], "modo": "activo", "movidos": r["movidos"],
+                "errores": r["errores"][:5]}
     return {"ok": True, "modo": "sombra", "borraria": len(r["borrar"]),
             "archivaria": len(r["archivar"]), "mb": r["mb_borrar"]}

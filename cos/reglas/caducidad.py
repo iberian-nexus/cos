@@ -8,7 +8,8 @@ Borrar algo protegido necesita el OK de Benjamin (D5): esta regla nunca lo decid
 PROTEGIDOS = ("correo", "contrato", "transcripcion", "entregable", "tarea", "historial",
               "documento_benjamin", "documento_tercero")
 PLAZOS = {  # dias hasta borrar
-    "cola_procesada": 30, "exportacion": 7, "traido": 30, "bak": 0,
+    "cola_procesada": 30, "exportacion": 7, "traido": 30,
+    "bak": 14,   # 11/12/2026: dos semanas para poder volver atrás desde el sitio
 }
 INFORMES_A_ARCHIVO = 90
 AUDIO_DIAS = 90
