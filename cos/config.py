@@ -46,7 +46,7 @@ POR_DEFECTO = {
     },
     "base": {"copia_carpeta": "maquina", "copias_a_conservar": 14},
     "whatsapp": {
-        "lista_blanca": os.path.join("00_Global", "WhatsApp_Chats.xlsx"),
+        "lista_blanca": os.path.join("2_Ajustes", "WhatsApp_Chats.xlsx"),   # D9 (11/12/2026)
         "ws_validos": ["EPH", "WM", "NEX"],
         "contexto_previo": 20,
         "equivalencias": {},

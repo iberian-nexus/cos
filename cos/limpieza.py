@@ -21,7 +21,7 @@ CARPETAS = (
     ("00_Global/deliver_queue/done", "cola_procesada", False),
 )
 INFORMES = ("_Medico_Parte", "_COS_Auditoria_Sistema_")
-AUDIO = ("00_Global/reuniones/procesado", (".m4a", ".mp3", ".wav", ".webm"))
+AUDIO = ("5_Reuniones/procesado", (".m4a", ".mp3", ".wav", ".webm"))   # D9 (11/12/2026)
 
 
 def _ficheros(base, recursivo):
@@ -84,14 +84,14 @@ def aplicar(raiz, r, ahora=None, audios=True):
     """D4 activo (11/12/2026, decisión de Benjamin): nada se borra (S3 vigente). Lo que
     caducó (borrar y archivar) y los audios de más de AUDIO_DIAS días se MUEVEN a
     9_Archivo/<AAAA-MM>/limpieza_D4/<ruta relativa>. Cada movimiento queda en
-    4_Maquina/limpieza_aplicada.jsonl. Devuelve (movidos, errores)."""
+    00_Global/limpieza_aplicada.jsonl (D9: 00_Global absorbió 4_Maquina). Devuelve (movidos, errores)."""
     ahora = ahora or datetime.now()
     destino_base = os.path.join(raiz, "9_Archivo", ahora.strftime("%Y-%m"), "limpieza_D4")
     rutas = [x["ruta"] for x in r["borrar"] + r["archivar"]]
     if audios:
         rutas += list(r.get("audios_candidatos_sin_control") or [])
     movidos, errores = 0, []
-    log = os.path.join(raiz, "4_Maquina", "limpieza_aplicada.jsonl")
+    log = os.path.join(raiz, "00_Global", "limpieza_aplicada.jsonl")
     with open(log, "a", encoding="utf-8") as lg:
         for rel in rutas:
             if rel.startswith("9_Archivo") or ".." in rel.split(os.sep):

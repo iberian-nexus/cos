@@ -224,10 +224,12 @@ class Nucleo(unittest.TestCase):
 
     def test_la_copia_del_dia_se_hace_una_vez_y_solo_si_existe_la_carpeta(self):
         con = db.conectar(os.path.join(tempfile.mkdtemp(), "c.sqlite"))
-        self.assertIn("falta la carpeta", nucleo.copia_diaria(con, self.raiz, hoy="2026-12-04"))
-        os.makedirs(os.path.join(self.raiz, "4_Maquina"))
-        self.assertEqual(nucleo.copia_diaria(con, self.raiz, hoy="2026-12-04"), "cos_20261204.sqlite")
-        self.assertIsNone(nucleo.copia_diaria(con, self.raiz, hoy="2026-12-04"))
+        raiz = tempfile.mkdtemp()   # D9: la carpeta de la máquina es 00_Global
+        self.assertIn("falta la carpeta", nucleo.copia_diaria(con, raiz, hoy="2026-12-04"))
+        os.makedirs(os.path.join(raiz, "00_Global"))
+        self.assertEqual(nucleo.copia_diaria(con, raiz, hoy="2026-12-04"), "cos_20261204.sqlite")
+        self.assertTrue(os.path.exists(os.path.join(raiz, "00_Global", "copia_base", "cos_20261204.sqlite")))
+        self.assertIsNone(nucleo.copia_diaria(con, raiz, hoy="2026-12-04"))
 
     def test_volver_atras_deja_la_base_en_espejo(self):
         nucleo.volver(self.con)

@@ -241,7 +241,7 @@ def pasada_en(con, raiz, carpeta_scripts=None, hoy=None, permitir_espejo=False):
     r["deltas"] = aplicar(con, os.path.join(g, "todo_deltas"), cd)
     r["puntuadas"] = puntuar(con, scoring, hoy)
     r["exportado"] = exportar(con, ruta_master, master,
-                              copias=os.path.join(raiz, "_archiv", "master_backups"))
+                              copias=os.path.join(raiz, "9_Archivo", "raiz__archiv", "master_backups"))   # D9
     r["copia"] = copia_diaria(con, raiz)
     problemas = r["absorbido"]["errores"] + r["deltas"]["rechazados"]
     if problemas:
@@ -251,7 +251,7 @@ def pasada_en(con, raiz, carpeta_scripts=None, hoy=None, permitir_espejo=False):
 
 
 def copia_diaria(con, raiz, hoy=None):
-    """D2: una copia de la base al día en 4_Maquina/copia_base (las 14 últimas)."""
+    """D2: una copia de la base al día en 00_Global/copia_base (las 14 últimas; D9)."""
     hoy = hoy or datetime.date.today().isoformat()
     if db.meta(con, "copia_dia") == hoy:
         return None

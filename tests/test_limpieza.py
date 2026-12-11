@@ -16,7 +16,7 @@ class Limpieza(unittest.TestCase):
 
     def test_traido_viejo_se_borraria_y_sigue_ahi(self):
         p = fichero(self.r, "00_Global/_traidos/a.pdf", 40)
-        out = os.path.join(self.r, "4_Maquina")
+        out = os.path.join(self.r, "00_Global")
         res = l.pasada(self.r, out)
         self.assertEqual(res["borraria"], 1)
         self.assertTrue(os.path.exists(p))
@@ -26,7 +26,7 @@ class Limpieza(unittest.TestCase):
         self.assertEqual(l.inventario(self.r)["borrar"], [])
 
     def test_audio_sin_control_no_se_borra(self):
-        fichero(self.r, "00_Global/reuniones/procesado/w.m4a", 200)
+        fichero(self.r, "5_Reuniones/procesado/w.m4a", 200)
         inv = l.inventario(self.r)
         self.assertEqual(inv["borrar"], [])
         self.assertEqual(len(inv["audios_candidatos_sin_control"]), 1)

@@ -1,7 +1,9 @@
 """Única fuente de rutas del CoS (fase 1). Nadie más escribe una ruta a mano.
 
-Estructura nueva aprobada el 01/12/2026 (D9). Las rutas LEGADO describen lo que existe
-hoy y desaparecen al terminar la migración de carpetas (fase 2).
+Estructura nueva aprobada el 01/12/2026 (D9) y aplicada el 11/12/2026. Decisión del 11/12:
+00_Global NO se renombra, sigue siendo la carpeta de la máquina y absorbe 4_Maquina. Lo de
+Benjamin y el sistema documental viven en 1_Hoy, 2_Ajustes, 3_Sistema y 5_Reuniones; todo lo
+archivado, en 9_Archivo. Las rutas LEGADO siguen valiendo para lo que se queda en 00_Global.
 """
 import os
 import platform
@@ -17,13 +19,13 @@ CARPETAS = {
     "hoy": "1_Hoy",            # lo que abre Benjamin
     "ajustes": "2_Ajustes",    # lo que edita Benjamin para dirigir el sistema
     "sistema": "3_Sistema",    # reglamento, arquitectura, lecciones, informes
-    "maquina": "4_Maquina",    # exportaciones, buzón, copias traídas, copia nocturna de la base
+    "maquina": "00_Global",    # D9 (11/12/2026): la máquina sigue en 00_Global (absorbió 4_Maquina): exportaciones, buzón, copias traídas, copia nocturna de la base
     "reuniones": "5_Reuniones",
     "archivo": "9_Archivo",
 }
 WORKSPACES = {"EPH": "WS_Ephemerall", "WM": "WS_WhyMalaga", "NEX": "WS_IberianNexus"}
 
-# Legado (hasta la fase 2)
+# Lo que sigue en 00_Global tras D9
 LEGADO = {
     "global": "00_Global",
     "scripts": "scripts",

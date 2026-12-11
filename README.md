@@ -36,7 +36,7 @@ Con el python del venv, que es el que tiene openpyxl y permiso para leer WhatsAp
 - El pipeline elige solo: con la base en modo registro aplica el núcleo; si no,
   compact_deltas. Relevo: `~/.aicos/venv/bin/python -m cos relevo`.
   Vuelta atrás: `~/.aicos/venv/bin/python -m cos volver`.
-- Copia diaria de la base en 4_Maquina/copia_base (14 días).
+- Copia diaria de la base en 00_Global/copia_base (14 días; D9, 11/12/2026).
 
 ## Estado de la base: ESPEJO hasta el relevo
 Hasta el relevo de la fase 3 manda master_todo.json. La base se rellena importando y el

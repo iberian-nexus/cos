@@ -152,6 +152,7 @@ class Sincronizacion(unittest.TestCase):
         from openpyxl import Workbook
         raiz = tempfile.mkdtemp()
         os.makedirs(os.path.join(raiz, "00_Global"))
+        os.makedirs(os.path.join(raiz, "2_Ajustes"))   # D9: la lista blanca la edita Benjamin en 2_Ajustes
         wb = Workbook()
         ws = wb.active
         ws.title = "Chats"
@@ -160,7 +161,7 @@ class Sincronizacion(unittest.TestCase):
         ws.append(["Equipo Prueba", GRUPO, "grupo", None, 1, "EPH", "si", ""])
         ws.append(["Otro Contacto", "777@lid", "persona", None, 1, "", "no", ""])
         ws.append(["Sin empresa", "888@lid", "persona", None, 1, "", "si", ""])
-        wb.save(os.path.join(raiz, "00_Global", "WhatsApp_Chats.xlsx"))
+        wb.save(os.path.join(raiz, "2_Ajustes", "WhatsApp_Chats.xlsx"))
         return raiz
 
     def test_lo_que_no_esta_en_la_lista_blanca_no_se_lee_nunca(self):
