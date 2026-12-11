@@ -90,6 +90,8 @@ def comparar(tarjetas, tareas, ignoradas=()):
         nuevo = estado_cos_desde(c)
         if nuevo == "waiting" and t.get("estado") in ("postponed", "later"):
             nuevo = None        # aparcada en el CoS y en stand by en ClickUp: es lo mismo
+        if {nuevo, t.get("estado")} == {"waiting", "in_progress"}:
+            nuevo = None        # 11/12/2026: clickup_sync los trata como equivalentes (ruido)
         if abierta and nuevo and nuevo != t.get("estado"):
             r["cambiar_estado"].append({"tarea": t["id"], "de": t.get("estado"), "a": nuevo,
                                         "tarjeta": cid})
@@ -125,7 +127,7 @@ def comparar(tarjetas, tareas, ignoradas=()):
 
 def _resumen_md(r, generado, n_tarjetas):
     L = ["# Espejo de ClickUp en sombra (D3)", "",
-         "Generado %s. Solo informe: el espejo no ha cambiado nada. %d tarjetas de EPH asignadas a Benjamin."
+         "Generado %s. Informe de control: desde el 11/12/2026 el espejo esta activo en clickup_ingress (altas sin modelo) y clickup_sync aplica los estados; aqui sale lo que aun no cuadra. %d tarjetas de EPH asignadas a Benjamin."
          % (generado, n_tarjetas), "",
          "| Lo que haría el espejo | Casos |", "|---|---|"]
     for k, txt in (("crear", "Crear tarea en el CoS para una tarjeta nueva"),

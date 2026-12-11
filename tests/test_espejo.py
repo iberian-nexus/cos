@@ -25,6 +25,10 @@ class Espejo(unittest.TestCase):
         r = e.comparar([tarjeta("c1", "x", "on hold", "custom")], [tarea("EPH-1", "c1", "next")])
         self.assertEqual(r["cambiar_estado"][0]["a"], "waiting")
 
+    def test_waiting_e_in_progress_son_lo_mismo(self):
+        r = e.comparar([tarjeta("c1", "x", "in progress", "custom")], [tarea("EPH-1", "c1", "waiting")])
+        self.assertEqual(r["cambiar_estado"], [])
+
     def test_estado_sin_equivalencia_no_cambia(self):
         r = e.comparar([tarjeta("c1", "x", "planning", "custom")], [tarea("EPH-1", "c1", "next")])
         self.assertEqual(r["cambiar_estado"], [])
