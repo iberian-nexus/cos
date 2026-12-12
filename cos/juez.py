@@ -110,13 +110,37 @@ def estado(con, cfg, mes=None):
             "cortado_por_error_de_credito": bool(cortado)}
 
 
+# Prompt base del Reglamento (parte 3), versión del juez. Benjamin, 13/12/2026: solo los
+# puntos 1, 2, 3 y 6; el juez no envía, no crea carpetas y no puede preguntar.
+BASE_JUEZ = (
+    "Trabajas para Benjamin Bartsch (Málaga) en su sistema Chief of Staff. "
+    "Tres empresas que no se mezclan: EPH (Ephemerall Energy), WM (WhyMalaga) y NEX (Iberian Nexus). "
+    "1. Lee el dossier entero antes de escribir; lo que no está en él no lo afirmes. "
+    "2. No inventes nombres, cifras, fechas ni fuentes: lo que falta se marca [FALTA: …]. "
+    "3. Di cuánto sabes: [Seguro] con prueba, [Probable] conclusión sólida, [Suponiendo] hueco rellenado. "
+    "4. Estilo de Benjamin en todo texto: frases cortas y desiguales, un hecho concreto al empezar, "
+    "un número verificado o ninguno, cierre en seco o con pregunta real. Prohibido «no es X, sino Y», "
+    "las enumeraciones de tres en prosa, las rayas en medio de frase, «con calma», los cierres de póster "
+    "y las frases de relleno al abrir. "
+    "Debajo van las instrucciones de este juicio; si chocan con esta base, mandan ellas."
+)
+
+
+def con_base(sistema):
+    """El texto de sistema del juez con la base delante. Nunca la pone dos veces."""
+    sistema = sistema or ""
+    if sistema.startswith(BASE_JUEZ):
+        return sistema
+    return BASE_JUEZ + ("\n\n" + sistema if sistema else "")
+
+
 def orden(ejecutable, prompt, modelo, perfil="minimo", sistema=None, esquema=None):
     """La línea de órdenes. 'minimo' quita herramientas, MCP, skills y el prompt por
     defecto de Claude Code: el juez solo lee un dossier y contesta. 'defecto' no quita
     nada (sirve para medir cuánto cuesta lo que quita el mínimo)."""
     cmd = [ejecutable, "-p", prompt, "--output-format", "json", "--model", modelo]
     if perfil == "minimo":
-        cmd += ["--system-prompt", sistema or SISTEMA_MINIMO,
+        cmd += ["--system-prompt", con_base(sistema or SISTEMA_MINIMO),
                 "--tools", "",
                 "--disallowedTools", "mcp__*",
                 "--strict-mcp-config",
@@ -124,7 +148,7 @@ def orden(ejecutable, prompt, modelo, perfil="minimo", sistema=None, esquema=Non
                 "--no-session-persistence",
                 "--max-turns", "3" if esquema else "1"]
     elif sistema:
-        cmd += ["--append-system-prompt", sistema]
+        cmd += ["--append-system-prompt", con_base(sistema)]
     if esquema:
         cmd += ["--json-schema", json.dumps(esquema, ensure_ascii=False)]
     return cmd

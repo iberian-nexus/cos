@@ -140,7 +140,7 @@ class Puente(unittest.TestCase):
         fila = con.execute("SELECT proposito, ok, coste_usd FROM llm_uso").fetchone()
         self.assertEqual((fila["proposito"], fila["ok"]), ("correo", 1))
         argv = json.load(open(rastro))["argv"]
-        self.assertIn("SISTEMA DEL TRIAJE", argv)
+        self.assertTrue(any(a.endswith("SISTEMA DEL TRIAJE") for a in argv))   # 13/12: con la base delante
 
 
 if __name__ == "__main__":

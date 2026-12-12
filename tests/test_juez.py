@@ -204,5 +204,35 @@ class Llamada(unittest.TestCase):
         self.assertEqual(d["result"], "listo")
 
 
+
+class BaseDelJuez(unittest.TestCase):
+    """Prompt base del Reglamento en el juez (Benjamin, 13/12/2026)."""
+
+    def _sistema(self, cmd, bandera):
+        return cmd[cmd.index(bandera) + 1]
+
+    def test_minimo_lleva_la_base_delante_del_sistema(self):
+        cmd = juez.orden("claude", "dossier", "m", sistema="Juzga este correo.")
+        s = self._sistema(cmd, "--system-prompt")
+        self.assertTrue(s.startswith(juez.BASE_JUEZ))
+        self.assertTrue(s.endswith("Juzga este correo."))
+
+    def test_minimo_sin_sistema_lleva_base_y_minimo(self):
+        s = self._sistema(juez.orden("claude", "d", "m"), "--system-prompt")
+        self.assertTrue(s.startswith(juez.BASE_JUEZ))
+        self.assertIn(juez.SISTEMA_MINIMO, s)
+
+    def test_defecto_lleva_la_base_en_el_append(self):
+        cmd = juez.orden("claude", "d", "m", perfil="defecto", sistema="X")
+        self.assertTrue(self._sistema(cmd, "--append-system-prompt").startswith(juez.BASE_JUEZ))
+
+    def test_la_base_no_se_duplica(self):
+        una = juez.con_base("X")
+        self.assertEqual(juez.con_base(una), una)
+
+    def test_la_base_no_promete_lo_que_el_juez_no_hace(self):
+        for palabra in ("pregunta:", "carpeta", "envías"):
+            self.assertNotIn(palabra, juez.BASE_JUEZ)
+
 if __name__ == "__main__":
     unittest.main()
