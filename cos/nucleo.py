@@ -6,10 +6,11 @@ Qué sustituye y qué no, el día del relevo:
     La validación es la del sistema viejo, importada tal cual (absorción, D1).
   - master_todo.json pasa a ser una EXPORTACIÓN de la base. Los 22 scripts que lo leen
     siguen igual. Lo cerrado y archivado sale como muñón, igual que hacía compactar_todo.
-  - Cuatro etapas viejas todavía escriben master_todo.json directamente (compactar_todo,
-    clickup_ingress, clickup_sync, comentario_estado). Hasta que la fase 4 las sustituya,
-    el núcleo ABSORBE al empezar cada pasada lo que hayan cambiado desde su última
-    exportación: compara campo a campo y lo apunta en el historial como «legado:master».
+  - Fase 4 (12/12/2026): compactar_todo, clickup_ingress, clickup_sync y comentario_estado
+    ya no escriben master_todo.json. Entregan sus tareas a `guardar()`, que las apunta en
+    la base con su propio actor («rail:sync», «rail:ingress»…) y exporta el fichero.
+  - `absorber` se queda como red: si alguien escribe el fichero a mano, la pasada lo
+    recoge como «legado:master» y lo cuenta en `legado_campos`. En marcha normal es 0.
     Nunca borra un campo ni una tarea por no verlos en el fichero.
 
 Orden de cada pasada: absorber -> aplicar deltas -> scoring -> exportar.
@@ -65,10 +66,12 @@ def _igual(a, b):
 
 
 # ------------------------------------------------------------------ absorber
-def absorber(con, master, lote=None):
+def absorber(con, master, lote=None, actor=ACTOR_LEGADO):
     """Mete en la base lo que otro haya escrito en master_todo.json. Devuelve recuento.
 
     Solo compara las claves que trae el fichero. Lo que falta en el fichero no se borra.
+    `actor` es quien firma el cambio en el historial: «legado:master» cuando se recoge
+    del fichero, el nombre de la etapa cuando llega por `guardar()`.
     """
     lote = lote or "absorber:" + db.ahora()
     r = {"altas": 0, "cambios": 0, "campos": 0, "errores": []}
@@ -79,7 +82,7 @@ def absorber(con, master, lote=None):
         actual = db.tarea(con, tid)
         try:
             if actual is None:
-                db.alta(con, dict(t), actor=ACTOR_LEGADO, lote=lote, completar=False)
+                db.alta(con, dict(t), actor=actor, lote=lote, completar=False)
                 r["altas"] += 1
                 continue
             actual_m = forma_master(actual)
@@ -92,13 +95,59 @@ def absorber(con, master, lote=None):
                     if k not in t and k not in OBLIGATORIOS:
                         cambios[k] = None
             if cambios:
-                hechos = db.cambiar(con, tid, cambios, actor=ACTOR_LEGADO, lote=lote, sellar=False)
+                hechos = db.cambiar(con, tid, cambios, actor=actor, lote=lote, sellar=False)
                 if hechos:
                     r["cambios"] += 1
                     r["campos"] += len(hechos)
         except db.ErrorDeDatos as e:
             r["errores"].append("%s: %s" % (tid, e))
     return r
+
+
+# ------------------------------------------------------------------ guardar (fase 4)
+COPIAS_REL = os.path.join("9_Archivo", "raiz__archiv", "master_backups")   # D9
+
+
+def guardar_en(con, raiz, tareas, actor, lote=None, permitir_espejo=False):
+    """Fase 4: la puerta por la que una etapa del raíl cambia tareas. Devuelve recuento.
+
+    `tareas` son fichas completas o parciales (siempre con 'id'). Cada campo que cambia
+    queda en el historial con `actor`; las fichas nuevas entran como alta. Después se
+    exporta master_todo.json. Igual que `absorber`: nunca borra una tarea ni un campo que
+    la etapa no traiga, salvo el muñón de una tarea recién archivada.
+    Si la base rechaza algo (estado o prioridad fuera de catálogo, alta sin ws), el resto
+    entra igual, se exporta y el rechazo vuelve en 'errores' con ok=False.
+    """
+    if not actor or not str(actor).strip():
+        raise db.ErrorDeDatos("guardar necesita actor")
+    if db.meta(con, "modo", "espejo") != "registro" and not permitir_espejo:
+        return {"ok": False, "motivo": "la base está en modo espejo: el núcleo no escribe"}
+    if not isinstance(tareas, list) or not tareas:
+        return {"ok": False, "motivo": "guardar sin tareas: no se toca nada"}
+    ruta_master = os.path.join(raiz, rutas.LEGADO["master"])
+    try:
+        with open(ruta_master, encoding="utf-8") as f:
+            cabecera = json.load(f)
+    except Exception:
+        cabecera = {}
+    r = absorber(con, {"tasks": tareas}, lote=lote or "%s:%s" % (actor, db.ahora()), actor=actor)
+    r["exportado"] = exportar(con, ruta_master, cabecera, copias=os.path.join(raiz, COPIAS_REL))
+    r["ok"] = not r["errores"]
+    if r["errores"]:
+        r["motivo"] = "la base rechaza %d ficha(s): %s" % (len(r["errores"]), "; ".join(r["errores"])[:400])
+    return r
+
+
+def guardar(tareas, actor, lote=None):
+    """`guardar_en` sobre la base y la carpeta de verdad. Nunca lanza."""
+    try:
+        con = db.conectar()
+        try:
+            return guardar_en(con, rutas.DRIVE_AICOS, tareas, actor, lote)
+        finally:
+            con.close()
+    except Exception as e:
+        return {"ok": False, "motivo": "%s: %s" % (type(e).__name__, e)}
 
 
 # ------------------------------------------------------------------ aplicar deltas
@@ -238,10 +287,13 @@ def pasada_en(con, raiz, carpeta_scripts=None, hoy=None, permitir_espejo=False):
         master = json.load(f)
     r = {"ok": True}
     r["absorbido"] = absorber(con, master)
+    # Fase 4: nadie debería escribir ya el fichero a mano. Si este número no es 0, alguien
+    # lo hizo; va en plano para que se vea en pipeline_status.json.
+    r["legado_campos"] = r["absorbido"]["campos"] + r["absorbido"]["altas"]
     r["deltas"] = aplicar(con, os.path.join(g, "todo_deltas"), cd)
     r["puntuadas"] = puntuar(con, scoring, hoy)
     r["exportado"] = exportar(con, ruta_master, master,
-                              copias=os.path.join(raiz, "9_Archivo", "raiz__archiv", "master_backups"))   # D9
+                              copias=os.path.join(raiz, COPIAS_REL))
     r["copia"] = copia_diaria(con, raiz)
     problemas = r["absorbido"]["errores"] + r["deltas"]["rechazados"]
     if problemas:

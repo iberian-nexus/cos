@@ -38,6 +38,19 @@ Con el python del venv, que es el que tiene openpyxl y permiso para leer WhatsAp
   Vuelta atrás: `~/.aicos/venv/bin/python -m cos volver`.
 - Copia diaria de la base en 00_Global/copia_base (14 días; D9, 11/12/2026).
 
+## Fase 4 (12/12/2026): un solo escritor de master_todo.json
+- `nucleo.guardar(tareas, actor)`: la puerta por la que el raíl cambia tareas. Apunta cada
+  campo en el historial con su actor (`rail:sync`, `rail:ingress`, `rail:alta`,
+  `rail:compactar`, `rail:comentarios`) y exporta el fichero.
+- En `AI-CoS/scripts`, `puente_util.guardar_todo` y `comentario_estado` entregan ahí cuando
+  la base está en modo registro. Con `cos volver` escriben el fichero como antes.
+- `absorber` queda de red. `legado_campos` en el resultado de la pasada dice cuánto recogió
+  del fichero escrito a mano: en marcha normal, 0.
+- `limpieza.borrar_caducados`: doce meses en `9_Archivo/<AAAA-MM>/limpieza_D4/` y se borra
+  (decisión 1 del 12/12). El mes es el de la carpeta. Único borrado del sistema.
+- `copia_rail`: además de `scripts/`, copia `3_Sistema/COS_Reglamento.md` y
+  `COS_Arquitectura.md` a `rail/sistema` (decisión 5 del 12/12).
+
 ## Estado de la base: ESPEJO hasta el relevo
 Hasta el relevo de la fase 3 manda master_todo.json. La base se rellena importando y el
 programa todavía no cambia tareas por su cuenta. Así no hay dos escritores del mismo dato.

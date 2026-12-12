@@ -8,9 +8,15 @@ Los audios de reuniones solo se borrarian con una transcripcion que haya pasado 
 de calidad (L57). Ese control aun no existe como dato: hasta entonces cuentan como
 'mantener' y salen aparte como candidatos.
 """
-import json, os
+import json, os, re
 from datetime import datetime
 from cos.reglas import caducidad
+
+# S3 nueva, decisión 1 de Benjamin del 12/12/2026 («B con 12»): lo que lleva doce meses en
+# 9_Archivo/<AAAA-MM>/limpieza_D4/ se borra. Solo esa carpeta. El mes de entrada es el de
+# la carpeta, no la fecha del fichero (al moverlo conserva la suya).
+MESES_BORRADO = 12
+_EN_LIMPIEZA = re.compile(r"^(\d{4})-(\d{2})$")
 
 # (carpeta relativa a AI-CoS, tipo de caducidad, recursivo)
 CARPETAS = (
@@ -92,6 +98,7 @@ def aplicar(raiz, r, ahora=None, audios=True):
         rutas += list(r.get("audios_candidatos_sin_control") or [])
     movidos, errores = 0, []
     log = os.path.join(raiz, "00_Global", "limpieza_aplicada.jsonl")
+    os.makedirs(os.path.dirname(log), exist_ok=True)
     with open(log, "a", encoding="utf-8") as lg:
         for rel in rutas:
             if rel.startswith("9_Archivo") or ".." in rel.split(os.sep):
@@ -114,6 +121,63 @@ def aplicar(raiz, r, ahora=None, audios=True):
     return movidos, errores
 
 
+def caducados_del_archivo(raiz, ahora=None, meses=MESES_BORRADO):
+    """Ficheros de 9_Archivo/<AAAA-MM>/limpieza_D4/ cuya carpeta de mes cumplió `meses`
+    meses completos. La carpeta 2026-12 vence el 01/01/2028: así ningún fichero se borra
+    con menos de doce meses dentro. Devuelve rutas relativas a `raiz`."""
+    ahora = ahora or datetime.now()
+    base = os.path.join(raiz, "9_Archivo")
+    out = []
+    if not os.path.isdir(base):
+        return out
+    mes_actual = ahora.year * 12 + ahora.month
+    for nombre in sorted(os.listdir(base)):
+        m = _EN_LIMPIEZA.match(nombre)
+        if not m:
+            continue
+        if mes_actual - (int(m.group(1)) * 12 + int(m.group(2))) <= meses:
+            continue
+        carpeta = os.path.join(base, nombre, "limpieza_D4")
+        if not os.path.isdir(carpeta) or os.path.islink(carpeta):
+            continue
+        for r, ds, fs in os.walk(carpeta):
+            ds[:] = [d for d in ds if not os.path.islink(os.path.join(r, d))]
+            for f in fs:
+                p = os.path.join(r, f)
+                if os.path.isfile(p) and not os.path.islink(p):
+                    out.append(os.path.relpath(p, raiz))
+    return out
+
+
+def borrar_caducados(raiz, ahora=None, meses=MESES_BORRADO):
+    """Borra lo que devuelve `caducados_del_archivo` y lo apunta en limpieza_aplicada.jsonl.
+    Es el único borrado del CoS. Comprueba otra vez la ruta de cada fichero antes de
+    borrarlo: fuera de 9_Archivo/<AAAA-MM>/limpieza_D4/ no borra nada. Devuelve
+    (borrados, errores)."""
+    ahora = ahora or datetime.now()
+    borrados, errores = 0, []
+    rutas = caducados_del_archivo(raiz, ahora, meses)
+    if not rutas:
+        return 0, []
+    log = os.path.join(raiz, "00_Global", "limpieza_aplicada.jsonl")
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, "a", encoding="utf-8") as lg:
+        for rel in rutas:
+            partes = rel.split(os.sep)
+            if (len(partes) < 4 or partes[0] != "9_Archivo" or not _EN_LIMPIEZA.match(partes[1])
+                    or partes[2] != "limpieza_D4" or ".." in partes):
+                continue
+            try:
+                os.remove(os.path.join(raiz, rel))
+                borrados += 1
+                lg.write(json.dumps({"fecha": ahora.isoformat(timespec="seconds"), "borrado": rel,
+                                     "motivo": "%d meses en limpieza_D4" % meses},
+                                    ensure_ascii=False) + "\n")
+            except OSError as e:
+                errores.append("%s: %s" % (rel, e))
+    return borrados, errores
+
+
 def pasada(raiz, carpeta_salida, ahora=None, activo=False):
     ahora = ahora or datetime.now()
     r = inventario(raiz, ahora)
@@ -121,11 +185,15 @@ def pasada(raiz, carpeta_salida, ahora=None, activo=False):
     r["modo"] = "activo" if activo else "sombra"
     if activo:
         r["movidos"], r["errores"] = aplicar(raiz, r, ahora)
+        r["borrados_12m"], _err = borrar_caducados(raiz, ahora)
+        r["errores"] = r["errores"] + _err
+    else:
+        r["borraria_12m"] = len(caducados_del_archivo(raiz, ahora))
     por_tipo = {}
     for x in r["borrar"]:
         por_tipo[x["tipo"]] = por_tipo.get(x["tipo"], 0) + 1
     md = ["# Limpieza en sombra (D4)", "",
-          ("Generado %s. Modo activo desde el 11/12/2026: nada se borra; %d ficheros movidos a 9_Archivo/<mes>/limpieza_D4 (registro en limpieza_aplicada.jsonl)." % (r["generado"], r.get("movidos", 0))
+          ("Generado %s. Modo activo desde el 11/12/2026: %d ficheros movidos a 9_Archivo/<mes>/limpieza_D4 y %d borrados por llevar más de %d meses en esa carpeta (registro en limpieza_aplicada.jsonl)." % (r["generado"], r.get("movidos", 0), r.get("borrados_12m", 0), MESES_BORRADO)
            if activo else "Generado %s. Solo informe: no se ha borrado ni movido nada." % r["generado"]), "",
           "| Acción | Ficheros |", "|---|---|"]
     for t, n in sorted(por_tipo.items()):
@@ -144,6 +212,6 @@ def pasada(raiz, carpeta_salida, ahora=None, activo=False):
         os.replace(tmp, os.path.join(carpeta_salida, nombre))
     if activo:
         return {"ok": not r["errores"], "modo": "activo", "movidos": r["movidos"],
-                "errores": r["errores"][:5]}
+                "borrados_12m": r["borrados_12m"], "errores": r["errores"][:5]}
     return {"ok": True, "modo": "sombra", "borraria": len(r["borrar"]),
             "archivaria": len(r["archivar"]), "mb": r["mb_borrar"]}

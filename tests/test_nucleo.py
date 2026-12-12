@@ -245,6 +245,124 @@ class Nucleo(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertEqual(db.meta(self.con, "modo"), "espejo")
 
+class Fase4(Nucleo):
+    """Fase 4 (12/12/2026): las etapas del raíl entregan sus tareas a guardar()."""
+
+    def setUp(self):
+        super().setUp()
+        self._pasada()
+
+    def _guardar(self, tareas, actor="rail:sync"):
+        return nucleo.guardar_en(self.con, self.raiz, tareas, actor)
+
+    def test_un_cambio_de_clickup_sync_queda_con_su_actor_y_sale_en_el_master(self):
+        m = self._master()
+        for t in m["tasks"]:
+            if t["id"] == "EPH-1":
+                t["estado"] = "waiting"
+                t["nota_clickup"] = "la tarjeta la movio una persona"
+        r = self._guardar(m["tasks"])
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["campos"], 2)
+        self.assertTrue(r["exportado"])
+        h = [x for x in db.historia(self.con, "EPH-1") if x["campo"] == "estado"][-1]
+        self.assertEqual((h["antes"], h["despues"], h["actor"]), ("next", "waiting", "rail:sync"))
+        self.assertEqual({t["id"]: t["estado"] for t in self._master()["tasks"]}["EPH-1"], "waiting")
+
+    def test_despues_de_guardar_la_pasada_no_encuentra_nada_de_legado(self):
+        m = self._master()
+        m["tasks"][0]["clickup_id"] = "86abc"
+        self._guardar(m["tasks"], actor="rail:alta")
+        r = self._pasada()
+        self.assertEqual(r["legado_campos"], 0)
+        self.assertNotIn(nucleo.ACTOR_LEGADO, [x["actor"] for x in db.historia(self.con, "EPH-1")])
+
+    def test_si_alguien_escribe_el_fichero_a_mano_la_pasada_lo_cuenta(self):
+        m = self._master()
+        m["tasks"][0]["clickup_id"] = "86abc"
+        self._escribir_master(m)
+        self.assertEqual(self._pasada()["legado_campos"], 1)
+
+    def test_alta_de_clickup_ingress(self):
+        m = self._master()
+        m["tasks"].append({"id": "EPH-2", "ws": "EPH", "titulo": "Tarjeta nueva", "estado": "inbox",
+                           "prioridad": "High", "clickup_id": "86xyz"})
+        r = self._guardar(m["tasks"], actor="rail:ingress")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["altas"], 1)
+        h = db.historia(self.con, "EPH-2")[0]
+        self.assertEqual((h["op"], h["actor"]), ("alta", "rail:ingress"))
+        self.assertIn("EPH-2", {t["id"] for t in self._master()["tasks"]})
+
+    def test_alta_que_la_base_rechaza_avisa_y_lo_demas_entra(self):
+        # el caso del 11/12: ClickUp daba la prioridad en minusculas y el alta se perdia callada
+        m = self._master()
+        m["tasks"][0]["clickup_id"] = "86abc"
+        m["tasks"].append({"id": "EPH-3", "ws": "EPH", "titulo": "Mal", "estado": "inbox",
+                           "prioridad": "urgent"})
+        r = self._guardar(m["tasks"], actor="rail:ingress")
+        self.assertFalse(r["ok"])
+        self.assertIn("EPH-3", r["motivo"])
+        self.assertIsNone(db.tarea(self.con, "EPH-3"))
+        self.assertEqual(db.tarea(self.con, "EPH-1")["clickup_id"], "86abc")
+        self.assertNotIn("EPH-3", {t["id"] for t in self._master()["tasks"]})
+
+    def test_desvincular_una_tarjeta_ajena_vacia_el_clickup_id(self):
+        self._guardar([{"id": "EPH-1", "clickup_id": "86abc"}])
+        r = self._guardar([{"id": "EPH-1", "clickup_id": None, "clickup_id_desvinculado": "86abc",
+                            "estado": "done"}])
+        self.assertTrue(r["ok"])
+        t = db.tarea(self.con, "EPH-1")
+        self.assertIsNone(t["clickup_id"])
+        self.assertEqual((t["clickup_id_desvinculado"], t["estado"]), ("86abc", "done"))
+        self.assertNotIn("clickup_id", {x["id"]: x for x in self._master()["tasks"]}["EPH-1"])
+
+    def test_el_munon_de_compactar_recorta_la_ficha_y_el_historial_guarda_lo_que_sale(self):
+        m = self._master()
+        m["tasks"] = [t if t["id"] != "NEX-1" else
+                      {"id": "NEX-1", "ws": "NEX", "titulo": "Factura", "estado": "done",
+                       "creada": "2026-09-01", "archivado_en": "master_todo_archivo_2026Q3.json"}
+                      for t in m["tasks"]]
+        r = self._guardar(m["tasks"], actor="rail:compactar")
+        self.assertTrue(r["ok"])
+        ficha = {x["id"]: x for x in self._master()["tasks"]}["NEX-1"]
+        self.assertNotIn("nota", ficha)
+        self.assertEqual(ficha["archivado_en"], "master_todo_archivo_2026Q3.json")
+        sale = [x for x in db.historia(self.con, "NEX-1") if x["campo"] == "nota"][-1]
+        self.assertEqual((sale["antes"], sale["despues"], sale["actor"]),
+                         ("ficha completa", None, "rail:compactar"))
+
+    def test_comentario_estado_entra_con_ficha_parcial_y_sin_historial(self):
+        antes = len(db.historia(self.con, "EPH-1"))
+        r = self._guardar([{"id": "EPH-1", "comentario_estado": "PENDIENTE: no consta trabajo"}],
+                          actor="rail:comentarios")
+        self.assertTrue(r["ok"])
+        self.assertEqual(len(db.historia(self.con, "EPH-1")), antes)
+        ficha = {x["id"]: x for x in self._master()["tasks"]}["EPH-1"]
+        self.assertEqual(ficha["comentario_estado"], "PENDIENTE: no consta trabajo")
+        self.assertEqual(ficha["nota_cos"], "algo")          # lo que no venía no se pierde
+
+    def test_guardar_no_borra_tareas_que_no_vienen(self):
+        self._guardar([{"id": "EPH-1", "estado": "waiting"}])
+        self.assertEqual({t["id"] for t in self._master()["tasks"]}, {"EPH-1", "NEX-1"})
+
+    def test_guardar_se_niega_en_modo_espejo_sin_lista_o_sin_actor(self):
+        self.assertFalse(self._guardar([])["ok"])
+        with self.assertRaises(db.ErrorDeDatos):
+            self._guardar([{"id": "EPH-1", "estado": "waiting"}], actor=" ")
+        db.poner_meta(self.con, "modo", "espejo")
+        antes = os.path.getmtime(self.ruta_master)
+        self.assertFalse(self._guardar([{"id": "EPH-1", "estado": "waiting"}])["ok"])
+        self.assertEqual(db.tarea(self.con, "EPH-1")["estado"], "next")
+        self.assertEqual(os.path.getmtime(self.ruta_master), antes)
+
+    def test_guardar_dos_veces_lo_mismo_no_toca_nada(self):
+        self._guardar([{"id": "EPH-1", "estado": "waiting"}])
+        antes = os.path.getmtime(self.ruta_master)
+        r = self._guardar([{"id": "EPH-1", "estado": "waiting"}])
+        self.assertEqual((r["campos"], r["exportado"]), (0, False))
+        self.assertEqual(os.path.getmtime(self.ruta_master), antes)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -106,6 +106,7 @@ def calcular():
     ventana = hoy - datetime.timedelta(days=DIAS_ATRAS)
     deltas = _deltas_recientes(ventana)
     atendidos = pendientes = sin_sello = sin_verificar = cambios = 0
+    tocadas = []
 
     for t in con_comentario:
         ts = _ts_comentario(t.get("comentario_benjamin"), hoy)
@@ -148,13 +149,23 @@ def calcular():
                 pendientes += 1
         if t.get("comentario_estado") != nuevo:
             t["comentario_estado"] = nuevo
+            tocadas.append({"id": t.get("id"), "comentario_estado": nuevo})
             cambios += 1
 
     if cambios:
-        tmp = MASTER + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(master, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, MASTER)
+        # Fase 4 (12/12/2026): con la base de ~/cos en modo registro el veredicto se
+        # entrega al nucleo (solo id y comentario_estado) y el nucleo exporta el fichero.
+        # En modo espejo se escribe el fichero como antes.
+        import puente_util
+        try:
+            por_nucleo = puente_util.guardar_por_nucleo(tocadas, "comentarios")
+        except puente_util.PuenteError as e:
+            return {"ok": False, "motivo": str(e)}
+        if not por_nucleo:
+            tmp = MASTER + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(master, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, MASTER)
     log("comentarios: %d con comentario · %d atendidos · %d pendientes · %d sin sello · %d sin verificar · %d campos actualizados"
         % (len(con_comentario), atendidos, pendientes, sin_sello, sin_verificar, cambios))
     return {"tareas_con_comentario": len(con_comentario), "atendidos": atendidos,

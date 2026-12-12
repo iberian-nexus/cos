@@ -110,8 +110,47 @@ def escribir_json(ruta, obj):
     os.replace(tmp, ruta)
 
 
+def _nucleo():
+    """El nucleo de ~/cos si la base manda (modo registro); si no, None.
+
+    Fase 4 del rediseno (12/12/2026): con la base en modo registro, master_todo.json lo
+    escribe solo el nucleo. Tras `python -m cos volver` (modo espejo), o sin ~/cos, esto
+    devuelve None y guardar_todo escribe el fichero como antes."""
+    import sys
+    codigo = os.path.expanduser("~/cos")
+    if not os.path.isdir(codigo):
+        return None
+    if codigo not in sys.path:
+        sys.path.insert(0, codigo)
+    try:
+        from cos import nucleo
+        if hasattr(nucleo, "guardar") and nucleo.modo() == "registro":
+            return nucleo
+    except Exception:
+        pass
+    return None
+
+
+def guardar_por_nucleo(tareas, motivo):
+    """Entrega fichas (completas o parciales, con 'id') al nucleo. Devuelve True si las
+    guardo el nucleo, False si no manda la base (quien llama escribe como antes). Lanza
+    PuenteError si la base rechaza alguna ficha: lo demas ya quedo guardado."""
+    n = _nucleo()
+    if n is None:
+        return False
+    r = n.guardar(tareas, actor="rail:%s" % motivo)
+    if not r.get("ok"):
+        raise PuenteError("el nucleo no guarda (%s): %s" % (motivo, r.get("motivo")))
+    return True
+
+
 def guardar_todo(ruta, datos, archiv, sello, motivo):
-    """Guarda master_todo.json con dos guardas duras antes de tocar nada."""
+    """Guarda las tareas con dos guardas duras antes de tocar nada.
+
+    Fase 4 (12/12/2026): con la base de ~/cos en modo registro NO escribe el fichero.
+    Entrega las tareas al nucleo, que apunta cada cambio en el historial con el actor
+    'rail:<motivo>' y exporta master_todo.json (con su copia previa en
+    9_Archivo/raiz__archiv/master_backups). En modo espejo escribe como siempre."""
     tareas = datos.get("tasks")
     if not isinstance(tareas, list) or not tareas:
         raise PuenteError("me niego a escribir un master_todo sin tareas (%s)" % motivo)
@@ -125,6 +164,9 @@ def guardar_todo(ruta, datos, archiv, sello, motivo):
     if en_disco is not None and len(tareas) < en_disco:
         raise PuenteError("me niego a escribir %d tareas cuando en disco hay %d (%s)"
                           % (len(tareas), en_disco, motivo))
+    if guardar_por_nucleo(tareas, motivo):
+        datos["updated"] = datetime.datetime.now().isoformat(timespec="seconds")
+        return
     os.makedirs(archiv, exist_ok=True)
     try:
         shutil.copy2(ruta, os.path.join(archiv, "master_todo_%s_ANTES_%s.json" % (sello, motivo)))
