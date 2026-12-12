@@ -1,0 +1,441 @@
+# Arquitectura del AI-CoS
+
+> **v1 · 12/12/2026.** Revisada por Benjamin el 12/12 (por voz: «todas me cuadran»). Desde hoy es la fuente que leen `latidos.py`, `inventario_scripts.py` y `diagnostico.py`. Sustituye al Inventario v7 y al Handoff v12, archivados en `9_Archivo/2026-12/` el 12/12/2026 (sección 0). Sin fecha en el nombre (decisión 5): antes de sobrescribir, la versión anterior va a `9_Archivo/<AAAA-MM>/`.
+> Reparto de documentos: lo decidido vive en el Registro de decisiones, las reglas en el Reglamento, y aquí está **qué puede hacer el sistema y por dónde**. Antes de decir «no puedo», se mira aquí.
+> Fuentes, leídas el 12/12/2026: `run_pipeline.py`, `config.json`, `deep_dive.py`, `sesion_delta.py`, `latidos.py`, `inventario_scripts.py`, `diagnostico.py`, el Registro, el Inventario v7 con su sección «Cambios», el Handoff v12 y las secciones «Diseño» y «Estructura» del documento de revisión, fase 0. Estado de la pasada al escribir: completa de las 19:08, 48 etapas, ninguna en rojo. [Seguro]
+> Lo que vive en `~/cos` y en `~/.aicos` no se ve desde un chat: va marcado **[sin verificar en código]** y sale del Registro y de los comentarios de `run_pipeline.py`.
+
+## 0. Relevo del Inventario y el Handoff
+
+Estado a 12/12/2026, 20:30:
+- Paso 1, hecho: revisión de Benjamin; nombre sin fecha.
+- Paso 2, hecho: patrón cambiado en los tres scripts, con copia `9_Archivo/scripts__archiv/<script>_261212_ANTES_arquitectura.py`. Si este fichero desapareciera, `latidos.py` e `inventario_scripts.py` vuelven solos al Inventario.
+- Paso 3, hecho: pasada completa del 12/12 a las 20:45, 48 etapas sin rojo; `inventario_scripts` encuentra los 78 scripts aquí y `latidos.json` lee esta tabla (12 filas).
+- Pasos 4 a 6, hechos el 12/12/2026 por la noche (sesión de código): punteros cambiados en los diez prompts encendidos (copias en `9_Archivo/00_Global_archiv/20261212_Prompt_<tarea>_ANTES*.md`); las tres skills no nombraban el Inventario; Inventario v7 y Handoff v12 en `9_Archivo/2026-12/`. Quedan con el puntero viejo las dos tareas apagadas (Executor y Scan de fin de semana): se cambian el día que se enciendan.
+
+Orden seguro, para quien siga:
+
+Orden seguro. Saltarse un paso pone la pasada en rojo o deja al Médico sin roster.
+
+1. Benjamin decide el nombre (decisión 5 del Reglamento: con fecha o sin ella) y revisa este borrador.
+2. Cambiar el patrón en tres scripts, con copia previa en `9_Archivo/scripts__archiv/`:
+   - `latidos.py`: `PAT_INVENTARIO` y `inventario_vigente()` (hoy `3_Sistema/*_CoS_Inventario_Contratos_v*.md`). Lee la sección cuya cabecera contiene «Tabla de latidos» (aquí, 7.2).
+   - `inventario_scripts.py`: el `glob` del inventario y sus dos mensajes de error. Exige un solo fichero y que cada `scripts/*.py` aparezca nombrado (aquí, sección 8).
+   - `diagnostico.py`: `_handoff_vigente()` cita `3_Sistema/*_CoS_Handoff_v*.md` en sus avisos.
+3. Pasada completa sin etapas en rojo y `00_Global/latidos.json` con `fuente_tabla` = este fichero.
+4. Punteros en los prompts de las tareas programadas («lee el inventario vigente, el único `*_CoS_Inventario_Contratos_v*.md` de 3_Sistema»). En el del Médico, además, «Cambios desde v6» pasa a ser la sección 11 de este documento.
+5. Instrucciones del proyecto v20 y las tres skills (`modo-viaje`, `siguiente-tarea-cos`, `eph-estrategia`) si nombran el Inventario.
+6. Solo entonces: Inventario v7 y Handoff v12 a `9_Archivo/2026-12/`.
+
+Comprobado el 12/12 sin tocar ningún script: `latidos.leer_tabla()` lee la tabla 7.2 de este fichero y la expresión de `inventario_scripts.py` encuentra los 78 scripts en la sección 8. [Seguro]
+
+## 1. Mapa
+
+```
+ENTRADAS                         NÚCLEO                          SALIDAS
+Correo (EPH, WM, NEX) ──┐                                   ┌── Tablero y fotos de tareas (1_Hoy)
+WhatsApp (lista blanca) ─┤   deltas ──► ~/cos (núcleo)      ├── Borradores de Gmail (nunca envía)
+Reuniones y notas de voz ┤             ~/.aicos/cos.sqlite  ├── Propuestas de WhatsApp (nunca envía)
+ClickUp (solo EPH) ──────┤             reglas: cierre,      ├── ClickUp EPH (estados, altas, comentarios)
+Benjamin: Hoy, chat, voz ┤             frontera, caducidad  ├── Entregas a los Drives (cola y build)
+Tareas programadas ──────┤             juez por API         ├── Bloques ⏳ en el calendario IBN
+Calendario (4 fuentes) ──┘   export ──► master_todo.json    └── Libros contables de IBN
+```
+
+- **Una sola pasada mueve todo.** `launchd` lanza `scripts/run_pipeline.py` cada 10 minutos. Cada 30 hace una pasada **completa** (48 etapas). Entre medias, de lunes a viernes de 08:00 a 20:00, una **ligera** con diez etapas: `mail`, `cos_correo`, `dives`, `mail_triage`, `whatsapp`, `cos_whatsapp`, `deliver`, `deltas`, `remotos`, `tablero`. Fuera de esa franja solo corren las completas. Configuración: `config.json` → `pipeline`.
+- **Solo corre en el Mac.** Si el sistema operativo no es macOS, la pasada se niega: el estado local de `~/.aicos` no es el de la máquina del puente. Un chat no lanza la pasada.
+- **Pausa:** si existe `00_Global/PAUSA_PIPELINE`, no corre ninguna etapa. Caduca sola a las 6 horas.
+- **Resultado:** `00_Global/pipeline_status.json` (`last_run`, `pasada`, `ultima_completa`, y por etapa `ok`, `error`, `detalle`). Una etapa que devuelve `ok:false` sale en rojo aunque no lance excepción.
+- **El transporte es de Python; el modelo interpreta.** Un dato escrito por Benjamin lo mueve el raíl, nunca un modelo.
+- **Dónde entra un modelo:** el juez por API dentro de la pasada (correo, WhatsApp, reuniones), las tareas programadas de la sección 7 y los chats.
+
+## 2. Carpetas
+
+Raíz: `Meine Ablage (benjamin@iberian-nexus.com)/AI-CoS`. La misma carpeta se alcanza por otra ruta (`Library/CloudStorage/GoogleDrive-…/Meine Ablage/AI-CoS`); se usa siempre la primera, que es la de la pasada.
+
+| Carpeta | Qué vive ahí | Quién la abre |
+|---|---|---|
+| `00_Global/` | La máquina: exportaciones (`master_todo.json`, índices), colas (`todo_deltas/`, `deliver_queue/`, `clickup_jobs/`, `contable_jobs/`, `clickup_ingress/`), estados y sellos, `_traidos/`, `scans/`, `Briefs/`, `copia_base/` (copia diaria de la base, 14 días), informes de control (`espejo_clickup_sombra.*`, `limpieza_*`), huellas de las tareas programadas | la pasada y las tareas programadas |
+| `1_Hoy/` | Lo que abre Benjamin: `Tablero_Tareas.xlsx`, `TAREAS_ABIERTAS.xlsx`, `CoS_Reporte_Voz_1.docx` y `_2.docx`, `MAIL_TRIAGE.md`, `WHATSAPP_TRIAGE.md`, `TIMEBOX.md`, `ESTRATEGIA_PREGUNTAS_ABIERTAS.xlsx`, paquetes de viaje, `_offline Tasks/` | Benjamin, sesiones sin Mac |
+| `2_Ajustes/` | Lo que Benjamin edita para dirigir el sistema: `WhatsApp_Chats.xlsx` (lista blanca), `entidades_overrides.jsonl`, `S4_redaccion_neutra.jsonl`, `modo_vacaciones.json`, `ESTRATEGIA_NOTAS_CHAT.md` | Benjamin |
+| `3_Sistema/` | Registro de decisiones, Reglamento, esta Arquitectura, `lessons.md`, `REPARAR.md`, `LIMITACIONES_ABIERTAS.md`, partes del Médico, auditorías, Governance, instrucciones del proyecto vigentes | sesiones de mantenimiento |
+| `5_Reuniones/` | Transcripciones (`.md`), `entrada/` (audios y notas de Gemini por procesar), `procesado/`, `error/`, `acuses/` | juez de reuniones, Estrategia, Prep |
+| `9_Archivo/` | Todo lo archivado: `<AAAA-MM>/` (con `limpieza_D4/` y `retirados_D8/`), `00_Global_archiv/` (prompts «ANTES»), `scripts__archiv/` (scripts «ANTES»), `00_Global__archiv`, `scripts_archiv`, `raiz__archiv`, `hoy_dups`, `limitaciones_consumidas`, `offline_Tasks`, `d9_movimientos.jsonl` | nadie a diario |
+| `WS_Ephemerall/`, `WS_WhyMalaga/`, `WS_IberianNexus/` | Por empresa: `inbox_digest.json`, `whatsapp_conversaciones.md`, `dives/`, documentos de trabajo y su `_archiv/`. En WM además `galaxia_whatsapp.json` y `galaxia_agencias_whatsapp.json` | la pasada, chats, tareas programadas |
+| `scripts/` | El raíl en Python, `config.json`, `jobs/` (con `done/` y `_bloqueados/`), `specs/` | la pasada |
+
+Versión anterior de un documento: `9_Archivo/<AAAA-MM>/`. De un documento de empresa: el `_archiv` de su WS_. De un script: `9_Archivo/scripts__archiv/`. De un prompt: `9_Archivo/00_Global_archiv/`.
+
+IDs fijas de Drive (no cambiaron con D9):
+
+| Qué | ID |
+|---|---|
+| `TAREAS_ABIERTAS.xlsx` | `1lFI4HyutTezt-2YInaoDZuVyiUnEesUX` |
+| `CoS_Reporte_Voz_1.docx` · `_2.docx` | `1uGjk8cqIFgvUmEANmIR8jtsaOV3TaSiC` · `1bM3UzK23bZx18m1O9Scqx3epVbyHyWYT` |
+| Digest EPH · WM · NEX | `1usMKzexcV5CtVw6bh5bOR606nYZQ76cz` · `1xIYzuNZVIdnrt255E3lkklMc9X3CiKmo` · `16Ttl7kCV5LM2qMQujx2dWzadyefr7VyW` |
+| Carpetas `00_Global` · `1_Hoy` · `3_Sistema` · `WS_IberianNexus` | `1Z4u0Wc_gBzS88Lu-2xy5Ha51L_It3Y3f` · `1aJ6ivlfXFvwnRvejTMQ41-70b1piXhnb` · `1HII33EBXFxuwkpqe7mhCs0iufhSpfyxE` · `1LJskaUZvmuQuaLOleUYaLVqZHUkimL7S` |
+| Carpetas `scripts/jobs` · `todo_deltas/remotos` | `1hBR62hCqKL3DPf4ypAC5x_HOgx40NPyO` · `1k1RAPqvl6aFd9zxuWej045_ubykJ_WFp` |
+
+## 3. Canales
+
+Un canal son tres piezas: quién escribe, qué lo transporta, quién lo consume. Si falta una, el canal no existe.
+
+| # | Canal | Escribe | Transporta | Consume o dónde sale |
+|---|---|---|---|---|
+| 1 | **Deltas de tareas** | Tareas programadas, `sesion_delta.py`, etapas del raíl (reuniones, WhatsApp, Tablero, entregas) → `00_Global/todo_deltas/*.json` | Etapa `deltas`: el núcleo de `~/cos` valida y aplica en `cos.sqlite`; lo inválido va a `todo_deltas/rechazados/` con motivo | `master_todo.json` (exportación) → Tablero, índices, fotos |
+| 2 | **Canal remoto** (sin shell) | Chat sin Mac, sesión de voz y la página «CoS · Tablero» crean un fichero **nuevo** en `todo_deltas/remotos/` | Etapa `remotos` (después de `deltas`): mismas reglas que `sesion_delta.py`, con huella y conflicto por campo | Sale como delta normal. Rechazos en `remotos/rechazados/` |
+| 3 | **Hoy en el Tablero** | Benjamin en la columna Acción: `X`, `OK`, `NO`, y en «🏷» la empresa | `tablero.py` lo lee y emite deltas (`*_empresa_hoy.json` y los de cierre) | Tareas |
+| 4 | **Jobs** | Cualquier sesión deja un JSON en `scripts/jobs/` | Etapa `dives` (`deep_dive.py`), en pasadas completas y ligeras | Según el tipo, sección 5. Hecho: `jobs/done/`. Atascado más de 72 h: `jobs/_bloqueados/` |
+| 5 | **Cola de entrega** | Una sesión deja un `.md` y su `<nombre>.deliver.json` en `00_Global/deliver_queue/` | Etapa `deliver` (`deliver_queue.py`): redacción neutra, filtro S4, destino explícito, comprobación de que el fichero llegó | Drive de EPH o de WM. Retenidos en `retenidos/`, fallos en `error/` |
+| 6 | **Correo entrante** | `mail_digest.py`, tres cuentas | `WS_*/inbox_digest.json` (8 días: `messages`, `enviados`, `preguntas_sin_respuesta`) | Juez de correo, chats, tareas programadas |
+| 7 | **Archivo de correo** | Etapa `cos_correo` → `~/.aicos/correo.sqlite` (un año, tres cuentas) | Job `buscar_correo` | `00_Global/_traidos/<fecha>_busqueda_correo_<consulta>.md` |
+| 8 | **Juez de correo** | `mail_triage.py` monta el dossier y llama al juez | `llm.py` → `cos.juez` | Borrador en Gmail (uno por hilo, HTML con firma) y `1_Hoy/MAIL_TRIAGE.md`. Nunca crea una tarea |
+| 9 | **WhatsApp** | Lista blanca `2_Ajustes/WhatsApp_Chats.xlsx`; `cos_whatsapp` guarda los mensajes y reescribe `WS_*/whatsapp_conversaciones.md` (60 días, hasta 40 mensajes por chat) | `whatsapp_triage.py` + juez; dictados por el canal 2 con `tipo: whatsapp` | Tablero, pestaña «💬 WhatsApp», con enlace `wa.me`. Encargos claros → tarea `<WS>-AAAAMMDD-W<n>`. Un lead de Galaxia 31 nunca crea tarea |
+| 10 | **Reuniones y notas de voz** | Audio en `5_Reuniones/entrada/` (Benjamin) y notas de Gemini (`notas_gemini.py`, tres cuentas) | `reuniones_transcribe.py` (whisper local) → `reuniones_index.json` → `reuniones_juez.py`, hasta 3 por pasada completa | Tareas `<WS>-AAAAMMDD-R<n>` con cita literal, notas en tareas, dudas en Hoy «🎙». Empresa por origen; sin origen claro, «sin confirmar» |
+| 11 | **ClickUp (solo EPH)** | Entrada: `clickup_ingress.py` (toda tarjeta EPH asignada a Benjamin nace como tarea, sin modelo). Salida: `clickup_sync.py` deja jobs en `00_Global/clickup_jobs/` | `clickup_push.py`: cuatro filtros (origen EPH, campos permitidos, workspace real `9015492016`, estado válido en esa lista) y comentario de rastro; si el comentario falla, revierte | ClickUp. Dudas de duplicado: `clickup_ingress/revisar/` y Hoy «🔁». Control diario: `espejo_clickup_sombra.md` |
+| 12 | **Calendario** | `calendar_export.py`: calendarios de Google (EPH, IBN, WM) y los locales del Mac | `00_Global/availability.json` | Juez de correo (huecos), `timebox.py`, tareas programadas. Escritura: solo `timebox.py` y `galaxia31_llamadas.py`, en el calendario IBN |
+| 13 | **Estrategia EPH** | Tarea del martes (job `build` con `xlsx_append`); Benjamin responde en el Excel o por chat (job `estrategia_respuestas`) | `estrategia_estado.py` → `estrategia_estado.json` y `1_Hoy/ESTRATEGIA_PREGUNTAS_ABIERTAS.xlsx`; `decisiones_registro.py` | Tracker `EPH_Estrategia_Preguntas.xlsx` y `EPH_Registro_Decisiones.xlsx` en el Drive de EPH |
+| 14 | **Weekly BB/XG** | Prep del domingo (job `xlsx_append`), feedback de Benjamin en el tracker, Cierre (`00_Global/*_EPH_Weekly_S<NN>_Cierre.json`) | `prep_feedback_extract.py` → `prep_bbxg_feedback.json`; `weekly_cierre_tracker.py` | Tracker `EPH_Prep_Weekly_BBXG_Tracker.xlsx` |
+| 15 | **Contabilidad IBN** | Tarea del sábado: `contable_jobs/` y `*_Registro_Addendum*.json` | `contable_push.py` (copia previa, PDF de cierre con `render_cierre.py`); `bancos_ibn.py` (movimientos por PSD2) | Unidad compartida `Contabilidad` del Drive de IBN |
+| 16 | **Lectura barata de tareas** | `tablero.py` → `master_index.json` y `master_abiertas.json`; `remotos.py` → `TAREAS_ABIERTAS.*`; `reporte_voz.py` → reportes de voz | n/a | Sesiones en la nube y sin Mac. Nadie carga `master_todo.json` entero |
+| 17 | **Limitaciones** | Cualquier sesión deja `*limitacion*.jsonl` en `00_Global/` | `limitaciones_merge.py` → `limitaciones.jsonl` | Auditor (dueño) y Weekly Review |
+| 18 | **Salud** | `run_pipeline.py` → `pipeline_status.json`; `latidos.py` → `latidos.json` | `diagnostico.py` (vía `tablero.py`) → `3_Sistema/REPARAR.md`, una pasada por detrás | Hoy «🔧» con enlace; Médico; hoja «🩺 Salud» |
+| 19 | **Scan de reserva** | Si el juez no tiene crédito, las etapas dejan dossiers en `MAIL_COLA_SCAN.json`, `WHATSAPP_COLA_SCAN.json`, `CLICKUP_COLA_SCAN.json` | Tarea Scan L-V → `scans/*_veredictos.json`, `hoy_scan.json` | La pasada siguiente aplica los veredictos. Con crédito, las colas están vacías |
+
+**Dónde lo ve Benjamin.** `Tablero_Tareas.xlsx`, hojas: Hoy (primera), 💬 WhatsApp, Tareas, Cola, 🩺 Salud, 🧟 Tarjetas paradas, Cómo dar entrada al CoS, 📄 Documentos, Hechas. Secciones de Hoy: 🔴 Requieren tu revisión, 🔧 fallos con su arreglo, 💳 juez por API, 🏷 Empresa sin confirmar, 🔁 ClickUp por revisar, 🎙 Reuniones, ❓ Preguntas de terceros sin contestar, ⏲ Pendiente de ti, ⏱ Time boxing, ▶ Top accionable, 🧹 ¿Obsoletas?, 📄 Documentos nuevos (mira `00_Global`, las `WS_*` y el primer nivel de `1_Hoy` y `3_Sistema`). La página «CoS · Tablero» de claude.ai lee el xlsx y `TAREAS_ABIERTAS.json` por el conector de Drive; sus botones ✓ y ✗ escriben por el canal 2.
+
+**Retirado, para que nadie lo busque:** `Entrada_CoS.xlsx`, `entrada_reader`, la bandeja con acuse y `REVISAR_ClickUp.md` (D8, 02/12); el Evening Brief y `hoy_brief.json` (sin escritor); `usage_tracker` y `usage_rollup` (15/10); la orden `EJECUTAR:` no la atiende nadie mientras el Executor esté pausado.
+
+## 4. Qué puede cada tipo de sesión
+
+| Capacidad | Chat con Mac | Chat sin Mac (voz, móvil) | Tarea programada (nube) | Cómo |
+|---|---|---|---|---|
+| Leer AI-CoS | ✔ shell del puente, `$HOME/mnt/AI-CoS` | ✔ conector de Drive, por ID fija | ✔ conector de Drive | Sin Mac no hay búsqueda fiable: IDs de la sección 2 |
+| Ver tareas | ✔ filtrando `master_todo.json` con Python, o `master_index.json` | ✔ `TAREAS_ABIERTAS.xlsx` (decir de cuándo es el campo «generado») | ✔ `master_index.json`, `master_abiertas.json` | Canal 16. Archivadas: `python3 scripts/historial.py <ID>` |
+| Cambiar tareas | ✔ `python3 scripts/sesion_delta.py entrada.json` | ✔ fichero nuevo en `todo_deltas/remotos/` con huella | ✔ delta en `todo_deltas/` | Sección 5.1. Nunca editando un fichero con dueño |
+| Leer correo | EPH: conector Gmail. WM y NEX: digest, `traer_correo`, `buscar_correo` | igual, digest por ID | igual | El conector Gmail es siempre la cuenta EPH |
+| Borrador de correo | ✔ job `draft`, tres cuentas | ✔ job `draft` creado por Drive | ✔ job `draft` | Conector `create_draft` solo para EPH, si corre prisa y `borradores_cos_estado.json` no tiene un borrador del CoS abierto en ese hilo; siempre con `htmlBody` |
+| Enviar correo | ✘ | Solo la excepción de S1: voz, orden expresa para ese correo, conector EPH | ✘ | Reglamento, S1 |
+| Fichero de otro Drive | ✔ job `traer`, o pedir acceso a la carpeta para ese chat | ✔ job `traer` | ✔ job `traer`; EPH además en lectura por conector | Buscar antes en `00_Global/drive_files_index.json`. Lo traído es una copia |
+| Entregar en el Drive de EPH o WM | ✔ cola de entrega o job `build` | ✔ igual | ✔ igual | Nunca crear ahí con el conector: el fichero sería propiedad de iberian-nexus (A5) |
+| Binarios (pptx, xlsx, docx, pdf) | ✔ job `build` | ✔ job `build` | ✔ job `build` | El binario nace en el Mac. Por base64 de un modelo se corrompe |
+| ClickUp | Leer por conector. Escribir solo por el raíl | igual | igual | Tarea EPH en el CoS → `_altas` crea la tarjeta. Nunca crear tarjetas con el conector |
+| Calendario | Leer `availability.json`. Escribir solo por orden expresa, en IBN | igual | Leer | Los huecos se proponen desde `availability.json`: el conector no ve los calendarios locales del Mac |
+| WhatsApp | Leer `WS_*/whatsapp_conversaciones.md`. Proponer con un JSON `tipo: whatsapp` en `remotos/` | igual | n/a | Nunca se envía. Sale en la pestaña WhatsApp |
+| Transcribir un audio | Dejarlo en `5_Reuniones/entrada/` | n/a | n/a | Prefijo `nota_`, `tarea_` o `memo_` = nota de voz |
+| Tocar código | `scripts/` sí; `~/cos` solo si se pide acceso a `/Users/benjaminb./cos` | ✘ | ✘ (el Médico, con Mac, dentro de sus límites) | Reglas de S5 en el Reglamento |
+| `~/.aicos` (claves, tokens, base, log) | ✘ | ✘ | ✘ | El efecto se ve en `pipeline_status.json` tras la pasada siguiente |
+| Tareas programadas | `update_trigger` por ID (sección 7). `list_triggers` es muy caro | igual | n/a | Leer un solo prompt: `update_trigger` con `enabled: true` sobre una tarea ya encendida |
+
+Tres tareas programadas corren con el Mac por el puente y sí leen el disco: Médico, Auditor y Uso semanal. El **juez por API** no es una sesión: lo llama la pasada con un dossier ya montado y solo devuelve un veredicto en JSON.
+
+## 5. Esquemas
+
+### 5.1 Tareas
+
+Con Mac, `entrada.json` para `sesion_delta.py` (admite `--dry`, `--estado <delta>`, `--siguiente`, `--alta <ID> si|no`, `--clickup <id> nueva|ignorar|vincular <ID>`):
+
+```json
+{"resumen": "una línea",
+ "ops": [
+  {"op": "update", "id": "EPH-20260911-3", "estado": "waiting", "siguiente_accion": "…", "comentario_benjamin": "texto literal", "nota_cos": "…", "deadline": "2026-12-20"},
+  {"op": "add", "ws": "EPH", "titulo": "…", "siguiente_accion": "…", "prioridad": "High"}
+ ]}
+```
+
+Sin Mac, fichero nuevo en `todo_deltas/remotos/` (`contentMimeType` application/json, `disableConversionToGoogleType` true, nombre `AAAAMMDD_HHMM_<ID>.json`):
+
+```json
+{"resumen": "…", "base": "<generado de TAREAS_ABIERTAS>",
+ "ops": [{"op": "update", "id": "…", "huella": "<de la foto>", "estado": "done"}]}
+```
+
+- `op`: solo `update` o `add`. No existen `create`, `origen` ni `resolucion`.
+- Campos: `estado`, `titulo`, `siguiente_accion`, `comentario_benjamin`, `nota_cos`, `deadline`, `prioridad`, `entregable`, `documento_revisar`, `duracion_min`, `enlace`, `ws`, `ws_sin_confirmar`. En `add`, además `dependencias`.
+- Estados: `inbox`, `next`, `in_progress`, `waiting`, `review`, `done`, `later`, `cancelled`, `postponed`. Prioridad: `Critical`, `High`, `Normal`, `Low`. `ws`: `EPH`, `WM`, `NEX`, `COS`, `TRD`, `PERSONAL`. El campo se llama `ws`, nunca `workspace`.
+- Remoto: si la tarea cambió desde la foto, se aplica lo que no choca y lo que choca va a `remotos/rechazados/<fichero>_NO_APLICADO.json`. La etapa queda en rojo mientras haya rechazos de menos de 24 h sin mover a `rechazados/archiv/`.
+- `siguiente_accion` que empieza por `EJECUTAR:` marca `needs_impl` para el Executor (pausado).
+- IDs: `<WS>-AAAAMMDD-<n>`; sufijos `-S<n>` sesión, `-R<n>` reunión, `-W<n>` WhatsApp, `-M<n>` correo, `NEX-CONT-*` y `NEX-OPT-*` contable.
+
+WhatsApp dictado, mismo sitio, nombre `AAAAMMDD_HHMM_whatsapp_<para>.json`:
+
+```json
+{"tipo": "whatsapp", "para": "<nombre>", "telefono": "<si se sabe>", "ws": "EPH|WM|NEX", "texto": "…", "motivo": "una línea"}
+```
+
+### 5.2 Jobs en `scripts/jobs/`
+
+| Tipo | Esquema | Resultado |
+|---|---|---|
+| `draft` | `{"type":"draft","account":"eph\|wm\|nex","to":[],"cc":[],"subject":"…","body":"…","thread_id":"…","task_id":"…","adjuntos":["<ruta relativa>"]}` | Borrador en Gmail. Con `thread_id` responde dentro del hilo y usa su asunto. Retira el borrador anterior del CoS en ese hilo si está intacto. Adjuntos hasta 20 MB, del Drive de esa cuenta o de `00_Global/`; en la cuenta nex también `WS_IberianNexus/`. Opcional `reemplaza: {draft_id, hash, motivo, evidencia}` |
+| `borrar_borrador` | `{"type":"borrar_borrador","account":"…","draft_id":"…","hash":"…","motivo":"…","evidencia":"…"}` | Borra un borrador del CoS solo si su huella sigue intacta. El texto queda en `9_Archivo/00_Global_archiv/borradores_cos_retirados.jsonl` |
+| `traer` | `{"type":"traer","fichero":"<nombre>"}` | Copia en `00_Global/_traidos/` con `.origen.json`. Hasta 25 MB. Si el nombre no está en el índice, se para y propone parecidos |
+| `traer_correo` | `{"type":"traer_correo","account":"eph\|wm\|nex","thread_id":"<id>"}` | Hilo entero y adjuntos en `_traidos/`. Los borradores del hilo van marcados «BORRADOR SIN ENVIAR» |
+| `buscar_correo` | `{"type":"buscar_correo","consulta":"…","cuentas":["eph","wm","nex"],"desde":"AAAA-MM-DD","max_hilos":20}` | `_traidos/<fecha>_busqueda_correo_<consulta>.md`, una sección por cuenta |
+| búsqueda (dive) | `{"name":"…","account":"eph\|wm","query":"…","max":20}` | `WS_*/dives/<name>.json` |
+| `build` | `{"type":"build","format":"…","ws":"…","destino":"<clave>"\|null,"task_id":"…","filename":"…","spec":{…}}` | Binario construido en el Mac con el estilo del ws, redacción neutra y filtro S4. Formatos: `pptx`, `pptx_base`, `xlsx`, `xlsx_append`, `docx`, `docx_edit`, `pdf` |
+| `estrategia_respuestas` | `{"type":"estrategia_respuestas","hoja":"S<NN>","respuestas":[{"id":"Q70","respuesta":"…"}],"nuevas":[…],"listo":false,"origen":"…"}` | Escribe en «Respuesta de Benjamin» del tracker sin pisar nada |
+
+Notas del `build`:
+- `pptx_base` es el formato por defecto si el deck tiene versión anterior: `spec.base`, `spec.biblioteca`, `spec.laminas[]` con `{"de":4}`, `{"de":"B17"}`, `textos`, `tablas`, `pie`. Un índice de forma que no existe tumba el job entero. No mueve cajas.
+- `docx_edit` nunca pisa el original y rechaza `.doc`. Un `buscar` sin resultado aborta. Para negociar redacción, el entregable es un memo de cambios.
+- `pdf` necesita LibreOffice en el Mac. Gráficos: un slide admite `"chart"` (bar, line, pie, barh) y el Mac lo dibuja.
+- `xlsx_append` añade una hoja a un tracker existente con copia previa; con `"ampliar": true` añade filas a la hoja vigente.
+- No se aplica la marca de un cliente: siempre el estilo del ws (decisión del 20/11).
+- Claves de `destino` (manda `config.json` → `deliver_map`). **eph:** estrategia, modelo_negocio, producto, gtm, ofertas, partner_notes, decks, financiero, management, referencias, weekly_reports, inbox, decisiones, roadmap, ofertas_activas, ofertas_enviadas, ofertas_negociacion, ofertas_cerradas, oferta_albacete, partners_carga, partners_digital, partners_hosteleria, partners_modular, case_studies, decks_cpo, decks_operadores, decks_investor, unit_economics, forecasts, actas, action_plans, monthly_reviews, proyectos_activos, lista_referencias. **wm:** crm, listings, marketing, colaboradores, contratos, partners, inbox. **nexus:** ninguna. Una clave inventada manda la entrega a `error/`.
+
+### 5.3 Otras colas
+
+- **Cola de entrega:** `.md` más `<nombre>.deliver.json` con `{"ws","destino":"raiz"|<clave>,"task_id","archivar_previa"}`. Un falso positivo del filtro se libera con `"override_confidencialidad": true`. Contrato completo: `00_Global/deliver_queue/LEEME_contrato_entrega.md`.
+- **`clickup_jobs/`:** solo los escribe `clickup_sync.py`. Campos permitidos: `estado`, `comentario`, `due_date`.
+- **`contable_jobs/`:** los escribe la tarea Contable. Rechazos en `contable_jobs/rechazados/`.
+
+## 6. Ficheros con dueño
+
+Se leen libremente. No se editan a mano: la pasada los reescribe y un chat no toma su cerrojo. Lo que tenga que entrar va por `sesion_delta.py`, por `todo_deltas/remotos/`, por Hoy o cambiando el script dueño. Moverlos conserva su ID de Drive.
+
+| Fichero | Dueño |
+|---|---|
+| `~/.aicos/cos.sqlite` | el núcleo (`~/cos`) |
+| `00_Global/master_todo.json` | exportación del núcleo, su único escritor desde la fase 4 (12/12/2026). `clickup_ingress`, `clickup_sync`, `compactar_todo` y `comentario_estado` entregan sus tareas a `nucleo.guardar()` (vía `puente_util.guardar_todo` y `puente_util.guardar_por_nucleo`). Si alguien lo escribe a mano, la pasada lo recoge y lo cuenta en `legado_campos` (etapa `deltas`) |
+| `master_todo_archivo_*.json` | `compactar_todo.py` |
+| `1_Hoy/Tablero_Tareas.xlsx`, `master_index.json`, `master_abiertas.json` | `tablero.py` |
+| `1_Hoy/TAREAS_ABIERTAS.xlsx`, `00_Global/TAREAS_ABIERTAS.json`, `TAREAS_ABIERTAS_huellas.json` | `remotos.py` (etapa `exportar`) |
+| `todo_deltas/remotos/` | solo sesiones sin shell y la página Tablero, solo ficheros nuevos |
+| `sesiones_log.md` y los deltas de un chat con Mac | `sesion_delta.py` |
+| `1_Hoy/CoS_Reporte_Voz_*.docx` | `reporte_voz.py` |
+| `1_Hoy/_offline Tasks/*.xlsx` | `lista_offline.py` |
+| `availability.json`, `calendar_historico.json` | `calendar_export.py` |
+| `WS_*/inbox_digest.json`, `evidencia_correo.jsonl` | `mail_digest.py` |
+| `WS_*/whatsapp_conversaciones.md` | `cos whatsapp` (núcleo) |
+| `1_Hoy/MAIL_TRIAGE.md`, `mail_triage_estado.json`, `correo_aprendizaje.jsonl`, `MAIL_COLA_SCAN.json` | `mail_triage.py` |
+| `1_Hoy/WHATSAPP_TRIAGE.md`, `whatsapp_triage_estado.json`, `whatsapp_aprendizaje.jsonl`, `WHATSAPP_COLA_SCAN.json` | `whatsapp_triage.py` |
+| `2_Ajustes/WhatsApp_Chats.xlsx` | Benjamin; `whatsapp_probe.py` solo añade filas al final |
+| `borradores_cos.json`, `borradores_cos_estado.json` | `borradores_cos.py` |
+| `1_Hoy/TIMEBOX.md`, `timebox_estado.json`, `timebox_aviso.json` | `timebox.py` |
+| `clickup_ingress/` (estado, revisar, altas retenidas), `CLICKUP_COLA_SCAN.json` | `clickup_ingress.py` |
+| `clickup_sync_estado.json`, `clickup_jobs/` | `clickup_sync.py` |
+| `clickup_push_log.md`, `clickup_push_ultimo.json` | `clickup_push.py` |
+| `clickup_karteileichen.json` | `clickup_karteileichen.py` |
+| `espejo_clickup_sombra.*`, `limpieza_sombra.*`, `limpieza_aplicada.jsonl` | `~/cos` (etapas `espejo_clickup` y `limpieza_sombra`) |
+| `reuniones_index.json` | `reuniones_transcribe.py` |
+| `reuniones_dudas.json`, `5_Reuniones/acuses/` | `reuniones_juez.py` |
+| `notas_gemini_estado.json` | `notas_gemini.py` |
+| `entidades.json` | `entidades_harvest.py` |
+| `2_Ajustes/entidades_overrides.jsonl` | `deliver_queue.py` y Benjamin |
+| `2_Ajustes/S4_redaccion_neutra.jsonl` | el Médico (añade reglas); `S4_redaccion_log.jsonl` → `s4_redaccion.py` |
+| `estrategia_estado.json`, `1_Hoy/ESTRATEGIA_PREGUNTAS_ABIERTAS.xlsx` | `estrategia_estado.py` |
+| `prep_bbxg_feedback.json` | `prep_feedback_extract.py` |
+| `OBSOLETAS_CANDIDATAS.json` | `obsoletas.py` |
+| `limitaciones.jsonl` | `limitaciones_merge.py` |
+| `latidos.json` | `latidos.py` |
+| `pipeline_status.json` | `run_pipeline.py` |
+| `3_Sistema/REPARAR.md`, `diagnostico_estado.json` | `diagnostico.py` |
+| `scans/*_veredictos.json`, `hoy_scan.json` | el Scan (solo crea) |
+| `*_obsoletas_veredicto.json` | la Weekly Review |
+| `*_EPH_Weekly_S<NN>_Cierre.json` | la tarea Cierre weekly |
+| `3_Sistema/*_Medico_Parte.md`, `*_limitacion_medico.jsonl` | el Médico |
+| `20260929_CoS_Uso_Semanal.csv` | la tarea Uso semanal (solo añade) |
+| `drive_files_index.json` | `tablero.py` (índice por nombre de los Drives montados, se rehace cada 12 horas) |
+
+Se pueden escribir desde un chat: los scripts de `scripts/`, documentos nuevos (sistema en `3_Sistema/`, empresa en su `WS_*`, lo que abre Benjamin en `1_Hoy/`), jobs y entregas por sus colas.
+
+## 7. Tareas programadas
+
+### 7.1 Roster
+
+Horas de Madrid. Cinco tareas tienen el cron en UTC y en invierno corren una hora antes que en verano (decisión del 26/11: se quedan así). Las horas de esta tabla son las de invierno. La de la Weekly Review está comprobada con su última huella (viernes 11/12, 16:11). [Seguro]
+
+| Tarea | Cuándo | Modelo | Qué hace |
+|---|---|---|---|
+| Juez por API (dentro de la pasada) | cada pasada con algo que juzgar; reuniones solo en las completas | Sonnet | Correo, WhatsApp, reuniones. Tope de 80 $ al mes con escalera (Registro 2.3) |
+| Scan L-V | L-V 12:53 | Sonnet 5 | Reserva si el juez no tiene crédito. Escribe `hoy_scan.json` |
+| Scan fin de semana | apagado desde el 11/12 | n/a | Copia del Scan L-V. Al encenderlo se le copia el texto del L-V |
+| Executor | pausado hasta el 28/12 (antes L-V 07:00 y 22:00) | Opus 5 | Entregables por jobs y deltas. Mientras esté pausado nadie atiende `EJECUTAR:` |
+| EPH Cierre weekly BB/XG | L-V 21:47; solo trabaja la noche de la weekly | Opus 5.5 | Acta por tema en `*_EPH_Weekly_S<NN>_Cierre.json`. No crea tareas |
+| Weekly Review | viernes 16:00 (17:00 en verano) | Opus 5 | Balance, obsoletas, limitaciones de la semana, economía |
+| EPH Prep weekly BB/XG | domingo 19:00 (20:00 en verano) | Opus 5 | Hoja S<NN> del tracker por `xlsx_append`. Empieza leyendo `prep_bbxg_feedback.json` |
+| EPH Estrategia | martes 08:00 (09:00 en verano) | Opus 5 | Lee `estrategia_estado.json` y actúa según el modo: PREGUNTAR, AMPLIAR, LEER, DESCONOCIDO |
+| Contable IBN | sábado 07:00 (08:00 en verano) | Opus 5 | Revisa los libros, exporta acciones `NEX-CONT-*` y `NEX-OPT-*` |
+| WM Partner-Outreach | miércoles 06:00 (07:00 en verano) | Sonnet 5 | Borradores a partners DACH por job `draft` (cuenta wm) y log en `00_Global` |
+| Uso semanal | jueves 13:40, con Mac | Opus 5.5 | Añade el consumo del plan al CSV antes del reinicio de las 14:00 |
+| Auditor | día 1, 08:47, con Mac | Opus 5.5 | Controles de fallos silenciosos, dueño de `limitaciones.jsonl`, control del roster |
+| Médico | lunes 02:40, con Mac | Opus 5.5 | Cura lo que se arregla con lógica, cierra por contexto con prueba, escribe su parte y sus lecciones |
+
+Borradas el 02/12: Evening Brief, Galaxia 31 lote de agencias, WM Promotoras, NEX Country Manager. Apagadas y fuera de la tabla 7.2: el Auditor antiguo sin Mac (`trig_01M6roqCp8uoW6FWtarUBZ5s`) y el one-shot de Wenea (`trig_01V5SrjCooCnMFgju9X3G8EP`).
+
+### 7.2 Tabla de latidos (la lee `latidos.py`)
+
+Esta tabla es la fuente de la etapa `latidos`, que escribe `00_Global/latidos.json`. El Médico lee ese JSON en vez de `list_triggers`. Se mide por salida: el fichero huella más reciente contra `periodo_max_h`. Quien cambie una cadencia, un ID o una huella cambia su fila en el mismo paso.
+Formato que espera el script: ID entre comillas invertidas en la primera columna; `encendida`, `apagada` o `no medible` en Esperado; un número en `periodo_max_h`; patrones entre comillas invertidas con prefijo `00_Global/`, `3_Sistema/`, `1_Hoy/`, `todo_deltas/`, `jobs/`, `scans/`, `Briefs/`, `deliver_queue/` o `contable_jobs/`. La búsqueda es recursiva, así que una huella movida a `done/` o `applied/` sigue contando.
+
+| ID | Tarea | Real (12/12) | Esperado | periodo_max_h | Huella (patrones) | Nota |
+|---|---|---|---|---|---|---|
+| `trig_01KCFHUnB8BqSMThP9DX3UWH` | Executor (pausado, a prueba hasta el 28/12) | apagada | apagada | 60 | `todo_deltas/*_delta_executor.json` | No encender desde un chat |
+| `trig_012yWL6TyGBcpoKgP1QGSsAg` | CoS Scan L-V (reserva del juez) | encendida | encendida | 78 | `todo_deltas/*_scan_delta.json` · `00_Global/hoy_scan.json` · `scans/*_scan.json` | El hueco más largo va de viernes a lunes desde que el Scan de fin de semana está apagado |
+| `trig_018mkkEApD1pXyK9HYVcTaGJ` | CoS Scan fin de semana | apagada | apagada | n/a | `todo_deltas/*_scan_delta.json` | No tocar |
+| `trig_014v1biguFYk4oPvBdd12KTg` | CoS Médico semanal | encendida | encendida | 175 | `3_Sistema/*_Medico_Parte.md` | Lunes 02:40 |
+| `trig_01DEKXh5iScgRuDWrSH6XtrL` | CoS Weekly Review | encendida | encendida | 192 | `00_Global/*_obsoletas_veredicto.json` · `todo_deltas/*_delta_obsoletas.json` · `Briefs/*WeeklyReview*` | |
+| `trig_01UXeMLRREvdzxaq5ZUazmBg` | CoS Auditor del sistema (con Mac) | encendida | encendida | 840 | `3_Sistema/*_COS_Auditoria_Sistema_v*.md` · `00_Global/*_limitacion_auditor.jsonl` | |
+| `trig_01Vr6KVuFP927qPR2DV9aGrR` | CoS Uso semanal | encendida | encendida | 192 | `00_Global/20260929_CoS_Uso_Semanal.csv` | |
+| `trig_01HHydLvhuGVFAux8pkR1i9u` | Revisión Semanal Contable (IBN) | encendida | encendida | 192 | `todo_deltas/*_contable_delta.json` · `jobs/*_contable_libros.json` | |
+| `trig_0137FzCzNo22dLuT9poxvyWu` | EPH Estrategia, prep del martes | encendida | encendida | 192 | `todo_deltas/*_delta_estrategia.json` · `jobs/*_build_estrategia.json` | |
+| `trig_01XmEHyrkK5CSfY12wDq5bf4` | EPH Prep weekly BB/XG con Xavi | encendida | encendida | 192 | `jobs/*_build_prep_xavi.json` · `todo_deltas/*_delta_prep_xavi.json` | |
+| `trig_01VgiHXah5Tfmfr5vGVSUpWC` | EPH Cierre weekly BB/XG | encendida | encendida | 240 | `00_Global/*_EPH_Weekly_S*_Cierre.json` | Solo escribe si esa semana hubo weekly con fuentes |
+| `trig_01JvvaNcsfhUk6Efh5JMCKwJ` | WM Partner-Outreach DACH | encendida | encendida | 192 | `00_Global/*_WM_Outreach_log.md` · `jobs/*_wm_outreach_*.json` | |
+
+Cómo leer un resultado:
+- `vencido` significa «míralo». El script no distingue «no corrió» de «corrió y no produjo nada», y un vencido no pone la etapa en rojo.
+- El Cierre weekly sale vencido cada semana sin weekly. El 12/12 lo está: el último cierre es el de la S49, del 30/11.
+- El Executor solo deja huella si hizo algo.
+- Una pasada que termina en menos de 60 segundos es señal débil: registra que el arranque se entregó.
+
+### 7.3 Fuera del CoS
+
+No se tocan y no entran en la tabla: Daily check entries, Monthly trading review, las pasadas de QuantOS y los backtests, los cuestionarios y la revisión semanal de salud, Empleos Málaga, Cita certificado UE, las dos de la Comunidad Eugenio Selles, y Seguros y suministros.
+
+### 7.4 Mantenimiento
+
+- **Semanal (Médico):** lee `latidos.json`. Solo recurre a `list_triggers` si el fichero falta o tiene más de 2 horas.
+- **Mensual (Auditor):** compara la tabla 7.2 con `list_triggers`. Una apagada que aparece encendida, o una encendida que no está en 7.2 ni en 7.3, es fallo.
+- **Cambiar un prompt:** copia o nota de vuelta atrás en `9_Archivo/00_Global_archiv/AAAAMMDD_Prompt_<tarea>_ANTES.md`. `update_trigger` con `prompt` sustituye el texto entero y conserva encendido o apagado. La respuesta puede superar el límite de tamaño y aun así haberse aplicado: se comprueba.
+- Los prompts citan los documentos del sistema por patrón, nunca por versión.
+
+## 8. Scripts, uno por uno
+
+Todo `.py` del primer nivel de `scripts/` tiene que estar nombrado aquí o la etapa `inventario_scripts` sale en rojo. Quien añade un script añade su línea en el mismo cambio. Antes de proponer código nuevo se mira si ya existe.
+
+### 8.1 Etapas de la pasada, en su orden
+
+| Etapa | Script | Qué hace |
+|---|---|---|
+| (orquestador) | `run_pipeline.py` | El orquestador (sección 1). `config.py` da las rutas, `load_config` y el log |
+| `calendar` | `calendar_export.py` | Calendarios → `availability.json` |
+| `mail` | `mail_digest.py` | Digest de las tres cuentas; caché en `~/.aicos/mail_cache/`; preguntas sin respuesta solo en completas |
+| `cos_correo` | (`~/cos`, `cos/correo.py`) | Archivo de correo de un año |
+| `dives` | `deep_dive.py` | Procesa `scripts/jobs/` (sección 5.2). Usa `borrador_mime.py`, `build_deliverable.py`, `borradores_cos.py`, `estrategia_estado.py` |
+| `galaxia_leads` | `galaxia_leads.py` | L-V, una vez al día: leads de Galaxia 31 al Excel de seguimiento, solo añade filas |
+| `galaxia_llamadas` | `galaxia31_llamadas.py` | L-V: bloques de 15 minutos en el calendario IBN para llamar a leads |
+| `entidades` | `entidades_harvest.py` | Entidades por empresa para el filtro S4 → `entidades.json` |
+| `mail_triage` | `mail_triage.py` | Juez de correo → borrador (canal 8). Aprende de lo que Benjamin envía |
+| `borradores` | `borradores_cos.py` | Cada 2 horas: huella y estado de cada borrador del CoS |
+| `whatsapp_chats` | `whatsapp_probe.py` | Una vez al día: chats nuevos al final de `WhatsApp_Chats.xlsx`, sin marcar |
+| `whatsapp` | `whatsapp_triage.py` | Juez de WhatsApp, leads de Galaxia, dictados, aprendizaje (canal 9) |
+| `cos_whatsapp` | (`~/cos`, `cos/whatsapp.py`) | Mensajes de la lista blanca a la base; reescribe `whatsapp_conversaciones.md` |
+| `galaxia_whatsapp` | `galaxia_whatsapp.py` | Chats con los leads del Excel → `WS_WhyMalaga/galaxia_whatsapp.json` |
+| `galaxia_agencias_whatsapp` | `galaxia_agencias_whatsapp.py` | Chats con las agencias de Galaxia 31. Solo lectura |
+| `galaxia31_whatsapp_sync` | `galaxia31_whatsapp_sync.py` | Mensajes nuevos → hoja Historial del Excel, solo añade |
+| `deliver` | `deliver_queue.py` | Cola de entrega (canal 5). Usa `destino_router.py` y `s4_redaccion.py` |
+| `deltas` | (`~/cos`, `cos/nucleo.py`); reserva: `compact_deltas.py` | Aplica deltas y exporta `master_todo.json`. `compact_deltas.py` solo actúa si la base no está en modo registro; usa `scoring.py` |
+| `remotos` | `remotos.py` (`ingerir`) | Canal 2 |
+| `compactar` | `compactar_todo.py` | Una vez al día: lo cerrado sale a `master_todo_archivo_*.json` |
+| `timebox` | `timebox.py` | Por la tarde: hasta tres bloques ⏳ para el día siguiente |
+| `limitaciones` | `limitaciones_merge.py` | Canal 17 |
+| `inventario_scripts` | `inventario_scripts.py` | Comprueba esta sección |
+| `latidos` | `latidos.py` | Comprueba la tabla 7.2 |
+| `notas_gemini` | `notas_gemini.py` | Notas de Gemini de las tres cuentas → `5_Reuniones/entrada/`, con la transcripción completa por la API de Drive |
+| `reuniones` | `reuniones_transcribe.py` | Whisper local, un audio cada vez, sin bloquear la pasada |
+| `reuniones_juez` | `reuniones_juez.py` | Canal 10 |
+| `estrategia` | `estrategia_estado.py` | Canal 13 |
+| `comentarios` | `comentario_estado.py` | Veredicto sobre cada comentario de Benjamin: ATENDIDO, PENDIENTE o SIN VERIFICAR. No reescribe su texto |
+| `obsoletas` | `obsoletas.py` | Una vez al día: candidatas a cerrar para la Weekly y Hoy «🧹» |
+| `decisiones` | `decisiones_registro.py` | Respuestas del tracker de estrategia → registro de decisiones EPH, copia literal |
+| `clickup_ingress` | `clickup_ingress.py` | Canal 11, entrada y altas. Usa `ws_frontera.py`, `clickup_pendientes.py`, `puente_util.py` |
+| `espejo_clickup` | (`~/cos`, `cos/clickup_espejo.py`) | Informe diario de control |
+| `limpieza_sombra` | (`~/cos`, `cos/limpieza.py`) | Limpieza D4, activa: mueve lo caducado a `9_Archivo/<AAAA-MM>/limpieza_D4/` y borra lo que lleva más de doce meses en esa carpeta (por el mes de la carpeta; el primero, el 01/01/2028) |
+| `pruebas` | (`~/cos/tests`) | Una vez al día. En rojo sale en Hoy |
+| `copia_codigo` | (`~/cos`, `cos/copia_rail.py`) | Una vez al día: `scripts/` a `~/cos/rail/scripts` y `3_Sistema/COS_Reglamento.md` y `COS_Arquitectura.md` a `~/cos/rail/sistema`, commit y push |
+| `clickup_sync` | `clickup_sync.py` | Canal 11, estados en los dos sentidos. Gana ClickUp |
+| `clickup` | `clickup_push.py` | Canal 11, la única escritura en ClickUp |
+| `karteileichen` | `clickup_karteileichen.py` | Una vez al día: tarjetas que nadie toca |
+| `contable` | `contable_push.py` | Canal 15. Usa `render_cierre.py` |
+| `banco` | `bancos_ibn.py` | Una vez al día: movimientos de Santander y Vivid. Avisa 15 días antes de que caduque la autorización |
+| `viajes` | `viajes_evidencia.py` | Evidencia citable para justificar viajes |
+| `weekly_cierre_tracker` | `weekly_cierre_tracker.py` | Canal 14: el acta al tracker |
+| `prep_feedback` | `prep_feedback_extract.py` | Canal 14: el feedback a JSON |
+| `tablero` | `tablero.py` | Tablero, índices, autocierre con `regla_cierre.py`, fecha automática, `diagnostico.py`, `master_abiertas.py` |
+| `biblioteca_indice` | `biblioteca_indice.py` | Índice del pptx de láminas EPH para usarlo sin abrirlo |
+| `exportar` | `remotos.py` (`exportar`) | Foto `TAREAS_ABIERTAS.*`; se reescribe al menos cada 60 minutos |
+| `reporte_voz` | `reporte_voz.py` | Reportes de voz; se regeneran al cambiar las tareas o cada 3 horas |
+| `lista_offline` | `lista_offline.py` | Cada mañana un xlsx nuevo en `1_Hoy/_offline Tasks/`. No lee lo que Benjamin escriba ahí |
+
+### 8.2 Librerías
+
+| Script | Qué hace |
+|---|---|
+| `llm.py` | Único punto de llamada a un modelo: pasa a `cos.juez` (`claude -p`, crédito de API). `mail_triage`, `whatsapp_triage` y `reuniones` en `"juez": "api"`; volver con `"scan"` |
+| `regla_cierre.py` | Puente a `~/cos/cos/reglas/cierre.py`. Si `~/cos` falta, no cierra nada |
+| `ws_frontera.py` | Segunda llave de «solo EPH en ClickUp»: retiene altas que nombran entidades NEX o WM, o cuyo título empieza por un tercero. Falla cerrado |
+| `s4_redaccion.py` | Sustituciones aprendidas de `S4_redaccion_neutra.jsonl` antes del filtro. No relaja el filtro |
+| `gmail_cuota.py` | Pausa y reintento ante el tope por minuto de Gmail. Toda llamada a Gmail pasa por aquí |
+| `borrador_mime.py` | MIME de todo borrador: HTML con la firma de la cuenta, cabeceras de respuesta |
+| `build_deliverable.py` | Motor del job `build`. Usa `render_docx.py`, `render_pptx_base.py` y `clone_slide.py` |
+| `destino_router.py` | Destino determinista de un entregable |
+| `puente_util.py` | Utilidades comunes del puente con ClickUp, el triaje y el timebox |
+| `clickup_pendientes.py` | Tarjetas sin tarea y altas retenidas; lo usan `sesion_delta.py` y `tablero.py` |
+| `scoring.py` | Score determinista de las tareas |
+| `master_abiertas.py` | Foto de abiertas para modelos, de menos de 100 KB |
+| `diagnostico.py` | `REPARAR.md` con recetas. Único arreglo automático: aparcar en `jobs/_bloqueados` |
+| `render_cierre.py` | PDF del cierre mensual de IBN |
+| `config.py` | Rutas y configuración comunes |
+
+### 8.3 A mano o desde una sesión
+
+| Script | Qué hace |
+|---|---|
+| `sesion_delta.py` | Sección 5.1 |
+| `historial.py` | `python3 scripts/historial.py <ID>`: ficha de una tarea archivada |
+| `autorizar_cuenta.py` | OAuth de una cuenta de Gmail, en la Terminal del Mac |
+| `ee_offer_docx.py` | Ofertas y term sheets de Ephemerall Energy en `.docx` (skill de ofertas). Solo EPH |
+| `clickup_vincular.py` | Pone el ID de ClickUp en una tarea. El camino normal es `sesion_delta.py --clickup` |
+| `lead_extract.py` | Extractor de leads para búsquedas puntuales |
+| `leads_index.py` | Índice histórico de leads de WM. Hoy no es etapa de la pasada [Seguro: no está en `run_pipeline.py`] |
+| `purgar_archiv_decisiones.py` | Deja una copia por cambio real en `Decisions/archiv/` |
+| `d9_migracion.py` | Migración de carpetas del 11/12. Hecha. No volver a lanzar con `--aplicar` |
+
+### 8.4 Sin uso vivo (no lanzar)
+
+`galaxia31_agencias_lote.py` y `wm_promotoras_outreach.py` (sus tareas programadas se borraron el 02/12), `migrar_energy.py` (traslado de octubre, hecho), `pptx_clone.py` (superado por `render_pptx_base.py`), y los constructores de decks de un día `build_decks_v3.py`, `build_apac_v4.py`, `build_amazon_v4.py`, `build_pitch_v4.py`, `build_pitch_web.py`.
+
+## 9. Fuera de Drive
+
+| Dónde | Qué hay | Quién llega |
+|---|---|---|
+| `~/cos` | El programa nuevo, en git, con remoto privado `github.com/iberian-nexus/cos` que el Mac sube a diario. Módulos que usa la pasada: `nucleo`, `juez`, `correo`, `whatsapp`, `clickup_espejo`, `limpieza`, `copia_rail`, `rutas`, `reglas/cierre`, `reglas/frontera`, `reglas/caducidad`. Configuración: `config/frontera.json` (nombres exclusivos, la edita Benjamin). Pruebas: `python3 -m unittest discover -s tests`. Copia diaria de `scripts/` en `rail/scripts` [sin verificar en código] | Un chat con Mac, pidiendo acceso a `/Users/benjaminb./cos` |
+| `~/.aicos` | `cos.sqlite` (tareas e historial), `correo.sqlite`, `mail_cache/`, `tokens/` (OAuth por cuenta), `clave_credito_api`, `clickup_token`, `enablebanking/`, `venv/`, `models/` (whisper), `whisper/` (candado), sellos de las etapas diarias, `pipeline.log`, `llm_uso.json` | Nadie desde un chat |
+| Drive de EPH | Unidad compartida `BU.01_ENERGY`. Raíz y claves en `config.json` → `deliver_map.eph` | La pasada. Un chat, por job `traer` o conectando la carpeta |
+| Drive de WM | `Meine Ablage/Benjamin Shared`. `deliver_map.wm` | igual |
+| Contabilidad | Unidad compartida `Contabilidad` del Drive de IBN | `contable_push.py`, `bancos_ibn.py` |
+| Google Cloud | Proyecto `581254479688`: las API de Calendar y Drive se activan ahí con la cuenta IBN. Cada token pertenece a la cuenta dueña de los datos | Benjamin |
+
+Volver atrás del núcleo: `~/.aicos/venv/bin/python -m cos volver`, en la Terminal, dentro de `~/cos`. La etapa `deltas` vuelve sola a `compact_deltas.py`.
+
+Interruptores en `scripts/config.json`: `mail_triage.juez`, `whatsapp_triage.juez`, `reuniones.juez` (`api` o `scan`), `clickup.espejo` (`activo` o `sombra`), `limpieza` (`activo` o `sombra`), `pipeline` (franja), `jornada` (horario de Benjamin, fuente única de `timebox.py` y `mail_triage.py`), `timebox`, `deliver_map`, `mail_accounts`, `calendar_map`, `whisper`.
+
+## 10. Trampas vigentes
+
+Heredadas del Handoff y del traspaso del 12/12. Solo las que siguen siendo verdad.
+
+1. **Shell del puente.** Es una máquina Linux con las carpetas montadas en `$HOME/mnt/`. El reloj va en UTC. `rm` no está permitido: se mueve o se renombra. Desde ahí no se lanza la pasada.
+2. **Los cambios en `scripts/` llegan al Mac por la sincronización de Drive.** Tras cambiar un script: `python3 -m py_compile`, esperar la siguiente pasada completa, mirar `pipeline_status.json`.
+3. **`config.json` se relee justo antes de reescribirlo.** Una copia en caché ya borró dos bloques enteros una vez.
+4. **launchd no tiene el PATH de la Terminal.** Todo binario externo va por ruta absoluta o en `config.json`. Las dependencias viven en `~/.aicos/venv`.
+5. **Reescribir un fichero sin perder su ID de Drive:** fichero temporal en la misma carpeta y `os.replace`.
+6. **`date_updated_gt` de ClickUp se comporta como «mayor o igual».** Se suma 1 ms a la marca de agua.
+7. **Tarjetas de ClickUp.** Un `add` cuya tarjeta ya existe crea una segunda: en ese caso, `sesion_delta.py --clickup <id> nueva`. En INBOX ACCIONES, «discard», «archived» y «Closed» son cerradas; «stand by» significa en espera.
+8. **Borradores.** Gmail enseña uno por hilo. Los creados con el conector no están registrados y el raíl no los toca. Un borrador en texto plano se nota: siempre HTML.
+9. **Huecos de agenda** solo desde `availability.json`, en la hora del contacto si no está en la de Madrid.
+10. **`git` en `~/cos` desde un chat** deja ficheros `.lock` que se renombran a `stale-*`. `git push` da 403: sube el Mac.
+11. **`REPARAR.md` va una pasada por detrás.**
+12. **El usuario del Mac es `benjaminb.`**, con punto final.
+13. **Fuentes en PDF:** LibreOffice sustituye en silencio. Si el diseño importa, se comprueba el PDF.
+14. **Una sesión no diagnostica el fallo de otra desde sus propias capacidades:** primero lee el prompt de la tarea que falla.
+
+## 11. Cambios
+
+Quien añade o cambia un canal, un job, un script o una tarea programada cambia su fila aquí en el mismo paso, o deja una línea debajo. El Médico solo añade líneas.
+
+- 12/12/2026 · Primer borrador. Sustituye, cuando se haga el relevo, al Inventario v7 (canales, capacidades, fichas, tabla de latidos) y al Handoff v12 (cableado y trampas). Diferencias con el Inventario: fuera lo retirado en D8 y las tareas borradas el 02/12; rutas de D9; periodo del Scan L-V a 78 h porque el Scan de fin de semana está apagado; horas de invierno en el roster.
+- 12/12/2026 · v1. Revisada por Benjamin. `latidos.py`, `inventario_scripts.py` y `diagnostico.py` leen ya este fichero (copias `*_261212_ANTES_arquitectura.py`). Borrador v0 en `9_Archivo/2026-12/20261212_COS_Arquitectura_v0_borrador.md`.
+- 12/12/2026 · Sesión de código. Fase 4 del núcleo: un solo escritor de `master_todo.json` (`nucleo.guardar`, commit `f73abf7` en `~/cos`; pasada de las 23:27 en verde con `legado_campos` 0). Borrado a los doce meses en `limpieza.py` y copia a git de Reglamento y Arquitectura. Punteros de los prompts aquí y prompt base del Reglamento en los diez prompts encendidos. Inventario v7 y Handoff v12 archivados. Detalle y vuelta atrás: Registro, sección 6. Versión anterior: `9_Archivo/2026-12/20261212_COS_Arquitectura_v1_antes_sesion_codigo.md`.
+- 12/12/2026 · Lecciones (decisión de Benjamin, por escrito en el chat): cuando se reparta y archive `lessons.md`, el Médico y el Auditor escriben sus lecciones nuevas al final de la sección 10 de este documento, marcadas como pendientes de revisión. Hasta ese día siguen en `lessons.md`.

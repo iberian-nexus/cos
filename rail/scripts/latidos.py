@@ -10,8 +10,9 @@ tampoco hay estado ni duracion que leer. Opcion B del 20/11: medir por SALIDA.
 
 Que hace
 --------
-1. Lee la tabla F2 («Tabla de latidos») del inventario vigente de 3_Sistema (D9)
-   (el unico `*_CoS_Inventario_Contratos_v*.md`, nunca uno de archiv/).
+1. Lee la tabla de latidos (seccion cuya cabecera contiene «Tabla de latidos»)
+   de 3_Sistema/COS_Arquitectura.md (relevo del 12/12/2026). Si ese fichero no
+   existe, cae al inventario antiguo: el unico `*_CoS_Inventario_Contratos_v*.md`.
 2. Para cada sesion ENCENDIDA y medible, busca el fichero huella mas reciente
    que casa con sus patrones y calcula las horas desde entonces.
 3. Compara con `periodo_max_h` de la propia tabla (el equivalente local a un
@@ -145,12 +146,17 @@ def huella_mas_reciente(patrones, base: Path):
 RE_TRIG = re.compile(r"`(trig_[A-Za-z0-9]+)`")
 RE_CODIGO = re.compile(r"`([^`]+)`")
 PAT_INVENTARIO = "_CoS_Inventario_Contratos_v*.md"
+ARQUITECTURA = "COS_Arquitectura.md"  # 12/12/2026: sustituye al inventario (sin fecha, decision 5)
 CABECERA_F2 = "Tabla de latidos"
 
 
 def inventario_vigente(base: Path):
-    """El unico *_CoS_Inventario_Contratos_v*.md de 3_Sistema (D9; nunca 9_Archivo)."""
+    """3_Sistema/COS_Arquitectura.md; si falta, el unico *_CoS_Inventario_Contratos_v*.md
+    de 3_Sistema (D9; nunca 9_Archivo). Copia previa: 9_Archivo/scripts__archiv/latidos_261212_ANTES_arquitectura.py"""
     carpeta = base / "3_Sistema"
+    arq = carpeta / ARQUITECTURA
+    if arq.is_file():
+        return arq
     cand = sorted(
         p for p in carpeta.glob("*" + PAT_INVENTARIO) if p.is_file()
     )
@@ -279,16 +285,16 @@ def main(argv=None) -> int:
         inv = inventario_vigente(base)
         if inv is None:
             datos["aviso"] = (
-                "No hay ningun *_CoS_Inventario_Contratos_v*.md en 3_Sistema: "
-                "sin tabla F2 no se puede medir."
+                "No hay COS_Arquitectura.md ni *_CoS_Inventario_Contratos_v*.md en 3_Sistema: "
+                "sin tabla de latidos no se puede medir."
             )
         else:
             datos["fuente_tabla"] = inv.name
             filas = leer_tabla(inv)
             if not filas:
                 datos["aviso"] = (
-                    "El inventario no tiene tabla F2 legible (seccion «%s»): "
-                    "ninguna fila con `trig_...`." % CABECERA_F2
+                    "%s no tiene tabla de latidos legible (seccion «%s»): "
+                    "ninguna fila con `trig_...`." % (inv.name, CABECERA_F2)
                 )
             for fila in filas:
                 datos["latidos"].append(medir(fila, base, ahora))

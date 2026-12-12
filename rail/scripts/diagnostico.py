@@ -27,7 +27,11 @@ from config import AICOS_ROOT, SCRIPTS_DIR, load_config, log
 
 def _handoff_vigente():
     """30/10/2026 (Benjamin): el Handoff se cita por patron, nunca por version fija
-    (antes apuntaba al v7 con el v12 vigente). La version mas alta fuera de archiv/."""
+    (antes apuntaba al v7 con el v12 vigente). La version mas alta fuera de archiv/.
+    12/12/2026: la Arquitectura sustituye al Handoff; si existe, se cita ella.
+    Copia previa: 9_Archivo/scripts__archiv/diagnostico_261212_ANTES_arquitectura.py"""
+    if os.path.isfile(os.path.join(AICOS_ROOT, "3_Sistema", "COS_Arquitectura.md")):
+        return "COS_Arquitectura.md"
     fs = glob.glob(os.path.join(AICOS_ROOT, "3_Sistema", "*_CoS_Handoff_v*.md"))  # D9
     def num(f):
         m = re.search(r"_v(\d+)\.md$", f)
