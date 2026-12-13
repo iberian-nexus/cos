@@ -58,7 +58,7 @@ Raíz: `Meine Ablage (benjamin@iberian-nexus.com)/AI-CoS`. La misma carpeta se a
 | `00_Global/` | La máquina: exportaciones (`master_todo.json`, índices), colas (`todo_deltas/`, `deliver_queue/`, `clickup_jobs/`, `contable_jobs/`, `clickup_ingress/`), estados y sellos, `_traidos/`, `scans/`, `Briefs/`, `copia_base/` (copia diaria de la base, 14 días), informes de control (`espejo_clickup_sombra.*`, `limpieza_*`), huellas de las tareas programadas | la pasada y las tareas programadas |
 | `1_Hoy/` | Lo que abre Benjamin: `Tablero_Tareas.xlsx`, `TAREAS_ABIERTAS.xlsx`, `CoS_Reporte_Voz_1.docx` y `_2.docx`, `MAIL_TRIAGE.md`, `WHATSAPP_TRIAGE.md`, `TIMEBOX.md`, `ESTRATEGIA_PREGUNTAS_ABIERTAS.xlsx`, paquetes de viaje, `_offline Tasks/` | Benjamin, sesiones sin Mac |
 | `2_Ajustes/` | Lo que Benjamin edita para dirigir el sistema: `WhatsApp_Chats.xlsx` (lista blanca), `entidades_overrides.jsonl`, `S4_redaccion_neutra.jsonl`, `modo_vacaciones.json`, `ESTRATEGIA_NOTAS_CHAT.md` | Benjamin |
-| `3_Sistema/` | Registro de decisiones, Reglamento, esta Arquitectura, `lessons.md`, `REPARAR.md`, `LIMITACIONES_ABIERTAS.md`, partes del Médico, auditorías, Governance, instrucciones del proyecto vigentes | sesiones de mantenimiento |
+| `3_Sistema/` | Registro de decisiones, Reglamento, esta Arquitectura, la guía de entregables (`20261213_COS_Guia_Estilo_Pruebas_Entregables.md`), `REPARAR.md`, `LIMITACIONES_ABIERTAS.md`, partes del Médico, auditorías, Governance, instrucciones del proyecto vigentes | sesiones de mantenimiento |
 | `5_Reuniones/` | Transcripciones (`.md`), `entrada/` (audios y notas de Gemini por procesar), `procesado/`, `error/`, `acuses/` | juez de reuniones, Estrategia, Prep |
 | `9_Archivo/` | Todo lo archivado: `<AAAA-MM>/` (con `limpieza_D4/` y `retirados_D8/`), `00_Global_archiv/` (prompts «ANTES»), `scripts__archiv/` (scripts «ANTES»), `00_Global__archiv`, `scripts_archiv`, `raiz__archiv`, `hoy_dups`, `limitaciones_consumidas`, `offline_Tasks`, `d9_movimientos.jsonl` | nadie a diario |
 | `WS_Ephemerall/`, `WS_WhyMalaga/`, `WS_IberianNexus/` | Por empresa: `inbox_digest.json`, `whatsapp_conversaciones.md`, `dives/`, documentos de trabajo y su `_archiv/`. En WM además `galaxia_whatsapp.json` y `galaxia_agencias_whatsapp.json` | la pasada, chats, tareas programadas |
@@ -414,7 +414,7 @@ Interruptores en `scripts/config.json`: `mail_triage.juez`, `whatsapp_triage.jue
 
 ## 10. Trampas vigentes
 
-Heredadas del Handoff y del traspaso del 12/12. Solo las que siguen siendo verdad.
+Heredadas del Handoff y del traspaso del 12/12. Solo las que siguen siendo verdad. Las numeradas 15 a 18 vienen de `lessons.md` (reparto del 13/12/2026, Registro sección 9). Al final de la sección están las lecciones nuevas pendientes de revisión.
 
 1. **Shell del puente.** Es una máquina Linux con las carpetas montadas en `$HOME/mnt/`. El reloj va en UTC. `rm` no está permitido: se mueve o se renombra. Desde ahí no se lanza la pasada.
 2. **Los cambios en `scripts/` llegan al Mac por la sincronización de Drive.** Tras cambiar un script: `python3 -m py_compile`, esperar la siguiente pasada completa, mirar `pipeline_status.json`.
@@ -430,6 +430,30 @@ Heredadas del Handoff y del traspaso del 12/12. Solo las que siguen siendo verda
 12. **El usuario del Mac es `benjaminb.`**, con punto final.
 13. **Fuentes en PDF:** LibreOffice sustituye en silencio. Si el diseño importa, se comprueba el PDF.
 14. **Una sesión no diagnostica el fallo de otra desde sus propias capacidades:** primero lee el prompt de la tarea que falla.
+15. **Los punteros de Drive no son ficheros.** Un `.gdoc`, `.gslides` o `.gsheet` es un JSON con un `doc_id`. Moverlo no cambia el propietario: un entregable de EPH o WM que sigue siendo de la cuenta de IBN es una fuga de aislamiento que no se ve. `deliver_queue.py` los rechaza, también renombrados (regla D2), y las subidas llevan `disableConversionToGoogleType: true`. (L8)
+16. **Un permiso del sistema operativo concedido desde la Terminal no vale para launchd.** Las pasadas programadas tienen a launchd como proceso responsable y no ven el permiso (Calendario, TCC). Un cambio que depende de un permiso se prueba en una pasada programada, no con `launchctl kickstart` desde la Terminal. (L21)
+17. **whisper.cpp.** Nunca `-l auto`: fija el idioma con los 30 primeros segundos y alucina el resto. El idioma sale del nombre del fichero (`_ES`, `[es]`). Con `-mc 0` (sin arrastre de contexto), `-et` y `-lpt` altos y búsqueda en haz. Un detector manda a `error/` lo que repita más del 30 % de líneas. Whisper no cambia de idioma dentro de un fichero: en una reunión con varios idiomas se marca el dominante. Comprobado el 13/12/2026 en `reuniones_transcribe.py`: el detector `_repeticion` y el freno `-mc 0` están. Los valores de `-et` y `-lpt` no los releí. [Probable] (L57)
+18. **El correo de Gemini es el resumen.** La transcripción completa está en el Google Doc que enlaza ese correo. `notas_gemini.py` la exporta por la API de Drive con un token de solo lectura por cuenta (`drive_<cuenta>.json`). Activar la API se hace con la cuenta dueña del proyecto de Google Cloud (IBN) y autorizar el token con la cuenta dueña de los datos (EPH). Si no puede, usa el resumen y lo avisa con 🔧. (L65)
+
+### Lecciones pendientes de revisión
+
+Aquí escriben el Médico y el Auditor sus lecciones nuevas, siempre al final de esta sección, justo encima de «## 11. Cambios», con el número siguiente a la última y la marca «pendiente de revisar por Benjamin». Cuando Benjamin revisa una, la pasa a la lista numerada de arriba, a la guía de entregables o al Reglamento, o la descarta. Quien añade una lección actualiza la línea siguiente.
+
+Última lección numerada: L92
+
+#### L91 — Un borrador que propone huecos de agenda caduca con el último hueco
+**Fecha:** 05/12/2026 · **Coste:** dos noches seguidas el Médico tuvo que reescribir borradores cuyos huecos ya habían pasado: Israel Cohen (Powerfill), con huecos del 1 al 3/12, cuatro días esperando; y Danblar (Lluís y Jorge), que ofrecía el viernes 4/12 a las 14:00. Ninguno salió mientras era válido.
+El triaje escribe la propuesta con la agenda del día, pero el borrador no lleva fecha de caducidad y nadie lo mira hasta que el Médico pasa. Un borrador así no es neutro: si Benjamin lo envía tarde, propone una cita imposible. Es el caso de L38 aplicado a los borradores.
+**Lección:** todo borrador que propone o acepta una fecha guarda esa fecha como caducidad (el último hueco propuesto). Llegada la fecha sin envío, el raíl lo marca en Hoy o lo rehace con huecos nuevos del calendario, sin esperar a la noche. Los huecos se escriben siempre en hora de Madrid con la zona escrita.
+*(Médico 05/12/2026, pendiente de revisar por Benjamin; parte 20261205_Medico_Parte.md)*
+*Clasificada el 13/12/2026: causa «Juicio automático mal calibrado» (como L38, estado interpretativo sin caducidad). El diseño nuevo la previene con una regla de caducidad con prueba de escenario. Que `reglas/caducidad` cubra hoy los borradores con fecha propuesta no está comprobado [Suponiendo]. Sigue vigente como trampa.*
+
+#### L92 — Lo que un lector del correo ya sabe, el lector de al lado no lo sabe
+**Fecha:** 08/12/2026 · **Coste:** dos borradores con un hecho falso en cinco días. El 04/12, a Victor (NetworkCore) se le contestaba que su correo había llegado vacío: `mail_digest` ya leía los correos solo en HTML desde el 14/10 y `mail_triage` no. El 07/12, el borrador a CARTS citaba como fuente un «correo enviado» el 04/12 que era un borrador sin enviar: la función que aprende de los enviados ya saltaba los borradores y la que lee el hilo para el juez, en el mismo fichero, no.
+Gmail se lee desde varias funciones y cada arreglo se hizo solo en la que falló. La otra siguió con el fallo hasta que dio la cara en un texto a un tercero.
+**Lección:** al corregir cómo se lee un correo (HTML, citas, borradores, recortes), se buscan con grep todas las lecturas de Gmail en `scripts/` (`threads().get`, `messages().get`) y se corrigen o se descartan por escrito en la misma cura. Un borrador nunca es prueba de que algo se dijo.
+*(Médico 08/12/2026, pendiente de revisar por Benjamin; parte 20261208_Medico_Parte.md)*
+*Clasificada el 13/12/2026: causa «Contrato en prosa que se desincroniza» (como L77 y L81: el arreglo llegó a una de varias copias). El diseño nuevo la previene con un adaptador por fuente (`correo.py`). Que todas las lecturas de Gmail de `scripts/` pasen ya por él no está comprobado [Suponiendo]. Sigue vigente como trampa.*
 
 ## 11. Cambios
 
@@ -439,3 +463,4 @@ Quien añade o cambia un canal, un job, un script o una tarea programada cambia 
 - 12/12/2026 · v1. Revisada por Benjamin. `latidos.py`, `inventario_scripts.py` y `diagnostico.py` leen ya este fichero (copias `*_261212_ANTES_arquitectura.py`). Borrador v0 en `9_Archivo/2026-12/20261212_COS_Arquitectura_v0_borrador.md`.
 - 12/12/2026 · Sesión de código. Fase 4 del núcleo: un solo escritor de `master_todo.json` (`nucleo.guardar`, commit `f73abf7` en `~/cos`; pasada de las 23:27 en verde con `legado_campos` 0). Borrado a los doce meses en `limpieza.py` y copia a git de Reglamento y Arquitectura. Punteros de los prompts aquí y prompt base del Reglamento en los diez prompts encendidos. Inventario v7 y Handoff v12 archivados. Detalle y vuelta atrás: Registro, sección 6. Versión anterior: `9_Archivo/2026-12/20261212_COS_Arquitectura_v1_antes_sesion_codigo.md`.
 - 12/12/2026 · Lecciones (decisión de Benjamin, por escrito en el chat): cuando se reparta y archive `lessons.md`, el Médico y el Auditor escriben sus lecciones nuevas al final de la sección 10 de este documento, marcadas como pendientes de revisión. Hasta ese día siguen en `lessons.md`.
+- 13/12/2026 · Lecciones repartidas y `lessons.md` archivado en `9_Archivo/2026-12/20261213_COS_lessons_archivado.md`. Sección 10: trampas 15 a 18 (desde L8, L21, L57 y L65) y subapartado de lecciones pendientes de revisión, con L91 y L92. El Médico (PASO 7b) y el Auditor escriben ahí. Reparto completo: Registro, sección 9. Versión anterior: `9_Archivo/2026-12/20261213_COS_Arquitectura_antes_lecciones.md`.

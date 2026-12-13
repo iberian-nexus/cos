@@ -86,6 +86,7 @@ Todo lo que entra sin su sí se le cuenta después, en el Registro, con su vuelt
 - Ningún documento escrito queda escondido: o está citado en una tarea o sale en Hoy, en «📄 Documentos nuevos». El que no hace falta no se escribe.
 - Los documentos llevan prefijo `AAAAMMDD_`. La versión anterior va a `9_Archivo/<AAAA-MM>/`; la de un documento de empresa, al `_archiv` de su WS_; la de un script, a `9_Archivo/scripts__archiv/`; la de un prompt, a `9_Archivo/00_Global_archiv/`.
 - **Excepción (decisión 5 del 12/12):** el Reglamento y la Arquitectura van sin fecha en el nombre, con el historial en git. Hasta que la copia diaria a git los incluya (hoy solo copia `scripts/`), cada versión anterior se guarda en `9_Archivo/<AAAA-MM>/` antes de sobrescribir. Como Hoy solo lista documentos con fecha, cada versión nueva se cita en una tarea.
+- Cómo se escribe y se prueba un entregable (documentos para terceros, hojas, presentaciones, textos para copiar): `3_Sistema/20261213_COS_Guia_Estilo_Pruebas_Entregables.md`.
 - El CoS en disco es la única verdad. Nada se copia al conocimiento del proyecto.
 
 *Dónde: código (`tablero.py`, sección 📄) y costumbre.*
@@ -111,8 +112,12 @@ Por la tarde, hasta tres bloques para el día siguiente y nunca más lejos: la t
 *Dónde: código, `timebox.py`.*
 
 ### 2.12 Lecciones
-`3_Sistema/lessons.md` sigue vivo (decisión 4 del 12/12). El Médico y el Auditor lo leen y escriben sus lecciones nuevas, marcadas como pendientes de revisión.
-Las dos piezas que pedía su retirada están hechas desde el 12/12/2026 (fase 4 del núcleo y prompt base en las tareas programadas). El reparto según la tabla «Las 90 lecciones» del documento de revisión del 01/12, con la L91 y la L92 por clasificar, se hace en una sesión aparte (Benjamin, 12/12). Después, el fichero va a `9_Archivo/` y el Médico y el Auditor escriben sus lecciones nuevas al final de la sección 10 de la Arquitectura, marcadas como pendientes de revisión (Benjamin, 12/12).
+`lessons.md` está archivado desde el 13/12/2026 en `9_Archivo/2026-12/20261213_COS_lessons_archivado.md` (L1 a L92, solo historia). El reparto lo hizo una sesión aparte, según la tabla «Las 90 lecciones» del documento de revisión del 01/12 (Registro, sección 9):
+- 65 las previene el diseño nuevo (esquemas en código, un solo escritor, planificador con huellas, reglas con pruebas de escenario).
+- 14 pasaron a la guía `3_Sistema/20261213_COS_Guia_Estilo_Pruebas_Entregables.md`.
+- 5 de entorno del Mac pasaron a las trampas 15 a 18 de la Arquitectura (la L35 ya era la trampa 4).
+- 6 de verificación y aislamiento van al prompt base. La L18 ya la cubren el código de la frontera y el punto 5. Las otras cinco (L5, L7, L20, L23 y L54) apuntan a un punto 9 que Benjamin todavía no ha aprobado (propuesta en el Registro, sección 9); hasta entonces el prompt base no cambia.
+Las lecciones nuevas las escriben el Médico (PASO 7b) y el Auditor al final de la sección 10 de la Arquitectura, en «Lecciones pendientes de revisión», marcadas como pendientes de revisión de Benjamin. Benjamin decide dónde acaba cada una.
 
 ## 3. Criterio del modelo (prompt base, una página)
 
@@ -157,3 +162,4 @@ Las instrucciones del proyecto pasan a español a partir de la v20 (decisión 6 
 - v1 · 12/12/2026 · las seis decisiones contestadas (Registro, sección 5): S3 y S5 en redacción nueva, lecciones vivas con condición, nombres sin fecha, instrucciones en español. Entran la numeración P, Energy y Padel como dos empresas, las reglas de diagnóstico del Handoff y el tema excluido. Copia en `9_Archivo/2026-12/20261212_COS_Reglamento_v1.md`.
 - v1.1 · 12/12/2026 · Fanzone entra en la regla de Energy y Padel: tres empresas del grupo que comparten datos.
 - v1.2 · 12/12/2026 · Sesión de código: prompt base aprobado y puesto, con la línea de cierre sobre choques con lo propio de cada tarea; borrado a los doce meses programado; destino de las lecciones nuevas tras el reparto. Copia de la v1.1 en `9_Archivo/2026-12/20261212_COS_Reglamento_v1_1.md`.
+- v1.3 · 13/12/2026 · Reparto de lecciones y archivo de `lessons.md` (parte 2.12). Puntero a la guía de entregables en la parte 2.6. Copia de la v1.2 en `9_Archivo/2026-12/20261213_COS_Reglamento_v1_2_antes_lecciones.md`.

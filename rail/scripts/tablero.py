@@ -1650,8 +1650,10 @@ def write_board(force=False):
     def _sec(txt, font=H2):
         hoy_r[0]+=1; _line(txt, font)
     _line("HOY — %s" % ahora.strftime("%A %d/%m/%Y %H:%M"), H1)
-    _line("Tuyas: %d (%d en review, %d en la hoja Cola) · Esperando a otros: %d · Aparcadas: %d"
-          % (_n_tuyas, _n_review, _n_tuyas_cola, _n_espera, _n_aparc), Font(name="Arial", bold=True, size=10, color="1A1A2E"))
+    # 13/12/2026 (Benjamin): tres cifras con nombre parecido no cuadraban. «Pendiente de ti»
+    # es solo la seccion ⏲ (review, vencidas, vencen hoy); aqui va el total, con su reparto.
+    _line("Tuyas abiertas: %d (%d en el Tablero, %d en la hoja Cola · %d en review) · Esperando a otros: %d · Aparcadas: %d"
+          % (_n_tuyas, _n_tuyas - _n_tuyas_cola, _n_tuyas_cola, _n_review, _n_espera, _n_aparc), Font(name="Arial", bold=True, size=10, color="1A1A2E"))
     _line("Columna C · X = cerrar o descartar  ·  OK = apruebo, hazlo  ·  NO = rechazo, no me lo vuelvas a proponer",
           Font(name="Arial", size=9, italic=True, color="8A6D00"))
     _line("En «Pendiente de ti» la X CIERRA la tarea. En el resto, solo quita la linea.",
@@ -1789,7 +1791,18 @@ def write_board(force=False):
                     _lc.hyperlink = _u; _lc.font = link
     # 2) mecánico: en review / vencidas / vencen hoy
     if review or vencidas or hoy_dl:
-        _sec("⏲ Pendiente de ti")
+        # 13/12/2026 (Benjamin, opción A): la cabecera lleva el total y el reparto por
+        # empresa, para que se vea lo de NEX/CONT aunque la lista corte en cinco.
+        _pend = {}
+        for _t in list(review) + list(vencidas) + list(hoy_dl):
+            _pend[_t.get("id")] = _t
+        _por_ws = {}
+        for _t in _pend.values():
+            _w = (_t.get("ws") or "?")
+            _por_ws[_w] = _por_ws.get(_w, 0) + 1
+        _orden = ["EPH", "WM", "NEX", "COS"]
+        _ws_txt = " · ".join("%s %d" % (w, _por_ws[w]) for w in _orden + sorted(k for k in _por_ws if k not in _orden) if _por_ws.get(w))
+        _sec("⏲ Pendiente de ti · %d (%s)" % (len(_pend), _ws_txt))
         _env_ev = _enviados()
         def _ev(t):
             """Indicio de que ya esta hecha. NO cierra: invita a cerrarla con la X."""

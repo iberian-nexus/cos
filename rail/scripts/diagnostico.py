@@ -592,7 +592,7 @@ def _vigilancia(ahora):
                  "Si faltan títulos: revisa Full Disk Access de ~/.aicos/venv/bin/python3 en Ajustes → Privacidad.",
                  "Si el export es viejo: abre Calendar.app para que sincronice y mira la etapa 'calendar' en el log."],
                 ["grep -i 'calendar_export' ~/.aicos/pipeline.log | tail -10"],
-                leer=["scripts/calendar_export.py", "3_Sistema/lessons.md (L42, L46)"],
+                leer=["scripts/calendar_export.py", "9_Archivo/2026-12/20261213_COS_lessons_archivado.md (L42, L46)"],
                 objetivo="que availability.json traiga títulos en ≥80 % de los bloques y menos de 1 h de edad"))
     return items
 

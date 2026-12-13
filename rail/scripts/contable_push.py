@@ -18,7 +18,9 @@ local de `~/Documents/Claude/Projects/...` deja de ser la verdad — dos copias 
 del mismo libro es exactamente la Ley 1 rota.
 
 Lo que NO hace, nunca: crear ni borrar hojas, borrar filas, tocar formulas, escribir
-en otro fichero que no sea uno de los dos libros. Y antes de cada escritura, copia
+en otro fichero que no sea uno de los dos libros.
+Excepcion (13/12/2026): Libro Mayor, PyG y Balance de Cuentas_IBN_2026.xlsx son
+hojas calculadas que escribe este script a partir del Diario; los jobs no las tocan. Y antes de cada escritura, copia
 de seguridad fechada en `archiv/`.
 """
 import json, os, shutil, datetime, glob, re as _re
@@ -47,6 +49,8 @@ FICHEROS_PERMITIDOS = {"Libros_Contables_IBN_2026.xlsx", "Cuentas_IBN_2026.xlsx"
 # cifras salen de otras hojas: anadir una fila ahi no es registrar, es falsear.
 HOJAS_APPEND = {"Facturas Recibidas", "Facturas Emitidas", "Libro Diario"}
 OPS = {"append_fila", "set_celda", "append_nota"}
+# Hojas calculadas del Mac (13/12/2026): ningun job las toca. Ver HOJAS CALCULADAS.
+HOJAS_MAC = {"Libro Mayor", "PyG", "Balance"}
 MAX_OPS = 40
 
 
@@ -93,6 +97,9 @@ def _aplicar(wb, op):
         return "la hoja '%s' no existe (hay: %s)" % (hoja, ", ".join(wb.sheetnames))
     ws = wb[hoja]
     tipo = op.get("op")
+    if hoja in HOJAS_MAC:
+        return ("'%s' se calcula sola del Libro Diario (13/12/2026): no se toca por job. "
+                "Corrige el asiento en el Diario" % hoja)
 
     if tipo == "append_fila":
         if hoja not in HOJAS_APPEND:
@@ -387,6 +394,294 @@ def _procesar_cierres():
     return {"cierres": len(hechos), "cierres_rechazados": len(fallos)}
 
 
+# ── HOJAS CALCULADAS DE Cuentas_IBN_2026.xlsx (13/12/2026) ─────────────────
+# Decision de Benjamin del 13/12/2026: Libro Mayor, PyG y Balance se calculan solos
+# a partir del Libro Diario. Hasta hoy eran una foto a mano del 30/06 que nadie
+# actualizaba (el contable solo puede anadir filas al Diario).
+#   - PyG y Balance: formulas SUMPRODUCT por prefijo de cuenta (PGC PYMES abreviado).
+#     Una cuenta nueva de un grupo ya previsto entra sola. Las escribe este script
+#     una vez (`python3 contable_push.py calculadas`); no necesitan mantenimiento.
+#   - Libro Mayor: sumas y saldos por cuenta. Cuando el Diario trae una cuenta que no
+#     tiene fila, el Mac rehace la hoja al aplicar el job (`_sincronizar_mayor`).
+#   - Controles a la vista: Mayor contra Diario, PyG sin clasificar, Activo contra
+#     PN y Pasivo. Si una cuenta cae fuera del mapa, el Balance dice DESCUADRE.
+# Son hojas del Mac: el contable no les anade filas (HOJAS_APPEND no las incluye).
+CUENTAS_XLSX = "Cuentas_IBN_2026.xlsx"
+_DR = 3000   # filas del Diario que miran las formulas (5..3000)
+_D  = {k: "'Libro Diario'!$%s$5:$%s$%d" % (k, k, _DR) for k in "BCEFG"}
+_NOREG = 'ISERROR(SEARCH("regulariz",%s&""))' % _D["E"]
+_MESES = ["2026-%02d" % m for m in range(1, 13)]
+
+def _cond(prefs):
+    return "(" + "+".join('(LEFT(%s&"",%d)="%s")' % (_D["C"], len(p), p) for p in prefs) + ")"
+
+def _f_saldo(prefs, signo, mes_ref=None, noreg=True):
+    partes = [_cond(prefs)]
+    if noreg: partes.append("(" + _NOREG + ")")
+    if mes_ref: partes.append('(LEFT(%s&"",7)=%s)' % (_D["B"], mes_ref))
+    expr = "SUMPRODUCT(%s*(%s-%s))" % ("*".join(partes), _D["F"], _D["G"])
+    return "=" + ("-" if signo < 0 else "") + expr
+
+# PyG PGC PYMES abreviado. (clave, texto, prefijos, signo) o (clave, texto, formula de filas)
+_PYG = [
+    ("1",  "1. Importe neto de la cifra de negocios", ["70"]),
+    ("4",  "4. Aprovisionamientos", ["60", "61"]),
+    ("5",  "5. Otros ingresos de explotación", ["74", "75"]),
+    ("6",  "6. Gastos de personal", ["64"]),
+    ("7",  "7. Otros gastos de explotación", ["62", "631", "634", "636", "639", "65"]),
+    ("8",  "8. Amortización del inmovilizado", ["68"]),
+    ("13", "13. Otros resultados", ["678", "778"]),
+    ("A",  "A) RESULTADO DE EXPLOTACIÓN", ["1", "4", "5", "6", "7", "8", "13"]),
+    ("14", "14. Ingresos financieros", ["760", "761", "762", "769"]),
+    ("15", "15. Gastos financieros", ["660", "661", "662", "664", "665", "669"]),
+    ("17", "17. Deterioro y resultado por enajenaciones de instrumentos financieros",
+           ["666", "667", "673", "675", "696", "697", "698", "699", "766", "773", "775", "796", "797", "798", "799"]),
+    ("B",  "B) RESULTADO FINANCIERO", ["14", "15", "17"]),
+    ("C",  "C) RESULTADO ANTES DE IMPUESTOS", ["A", "B"]),
+    ("19", "19. Impuestos sobre beneficios", ["630", "633", "638"]),
+    ("D",  "D) RESULTADO DEL EJERCICIO", ["C", "19"]),
+]
+_PYG_SUBTOT = {"A", "B", "C", "D"}
+
+# Balance. (texto, prefijos, lado) lado: +1 saldo deudor (activo), -1 acreedor (PN y pasivo)
+# "551+" / "551-": la cuenta con el socio va al activo si es deudora y al pasivo si es acreedora.
+_ACTIVO = [
+    ("A) ACTIVO NO CORRIENTE", None),
+    ("  I-II. Inmovilizado intangible y material", ["20", "21", "22", "23", "28", "29"]),
+    ("  V. Inversiones financieras a largo plazo", ["24", "25", "26"]),
+    ("B) ACTIVO CORRIENTE", None),
+    ("  II. Existencias y anticipos a proveedores", ["3", "407"]),
+    ("  III. Deudores comerciales y otras cuentas a cobrar", ["43", "44", "460", "470", "471", "472", "473", "474"]),
+    ("  Cuenta corriente con el socio (si es deudora)", "551+"),
+    ("  V. Inversiones financieras a corto plazo", ["53", "54"]),
+    ("  VI. Periodificaciones a corto plazo", ["480"]),
+    ("  VII. Efectivo y otros activos líquidos", ["57"]),
+]
+_PASIVO = [
+    ("A) PATRIMONIO NETO", None),
+    ("  I. Capital", ["10"]),
+    ("  III. Reservas", ["11"]),
+    ("  V. Resultados de ejercicios anteriores", ["120", "121"]),
+    ("  VII. Resultado del ejercicio (de la PyG)", "PYG"),
+    ("  Subvenciones, donaciones y legados", ["13"]),
+    ("B) PASIVO NO CORRIENTE", None),
+    ("  Deudas a largo plazo (incl. socio y partes vinculadas)", ["16", "17"]),
+    ("C) PASIVO CORRIENTE", None),
+    ("  Deudas a corto plazo", ["50", "51", "52", "555", "56"]),
+    ("  Cuenta corriente con el socio (si es acreedora)", "551-"),
+    ("  Acreedores comerciales y otras cuentas a pagar",
+     ["400", "401", "403", "404", "405", "406", "41", "438", "465", "466", "475", "476", "477"]),
+    ("  Periodificaciones a corto plazo", ["485"]),
+]
+
+
+def _estilo_cabecera(ws, fila, ncols):
+    from openpyxl.styles import Font, PatternFill
+    for c in range(1, ncols + 1):
+        x = ws.cell(fila, c); x.font = Font(bold=True); x.fill = PatternFill("solid", fgColor="E7ECF2")
+
+
+def _limpiar(ws):
+    for row in ws.iter_rows():
+        for c in row:
+            c.value = None; c.comment = None
+    try:
+        ws.delete_rows(1, ws.max_row)
+    except Exception:
+        pass
+
+
+def _cuentas_diario(wb):
+    ws = wb["Libro Diario"]; vistas = {}
+    for r in ws.iter_rows(min_row=5, values_only=True):
+        if r[2] is None or str(r[2]).strip() == "": continue
+        k = str(r[2]).strip()
+        if k not in vistas: vistas[k] = r[3] or ""
+    return dict(sorted(vistas.items()))
+
+
+def _escribir_mayor(wb):
+    from openpyxl.styles import Font
+    ws = wb["Libro Mayor"]; _limpiar(ws)
+    cuentas = _cuentas_diario(wb)
+    ws["A1"] = "IBERIAN NEXUS CONSULTING SLU — NIF B27567049"; ws["A1"].font = Font(bold=True)
+    ws["A2"] = "Libro Mayor · sumas y saldos del ejercicio 2026"; ws["A2"].font = Font(bold=True)
+    ws["A3"] = ("Se calcula del Libro Diario. Una cuenta nueva la añade el Mac al aplicar el job. "
+                "Para ver los movimientos de una cuenta, filtra el Libro Diario por la columna Cuenta.")
+    for i, h in enumerate(["Cuenta", "Denominación", "Debe", "Haber", "Saldo (D-H)"], 1):
+        ws.cell(4, i, h)
+    _estilo_cabecera(ws, 4, 5)
+    f = 5
+    for k, nombre in cuentas.items():
+        ws.cell(f, 1, k); ws.cell(f, 2, nombre)
+        ws.cell(f, 3, '=SUMPRODUCT(((%s&"")="%s")*%s)' % (_D["C"], k, _D["F"]))
+        ws.cell(f, 4, '=SUMPRODUCT(((%s&"")="%s")*%s)' % (_D["C"], k, _D["G"]))
+        ws.cell(f, 5, "=C%d-D%d" % (f, f))
+        f += 1
+    ult = f - 1
+    ws.cell(f, 2, "TOTALES").font = Font(bold=True)
+    for c, col in ((3, "C"), (4, "D"), (5, "E")):
+        ws.cell(f, c, "=SUM(%s5:%s%d)" % (col, col, ult)).font = Font(bold=True)
+    ws.cell(f + 2, 2, "Control: Debe del Diario menos Debe del Mayor (debe dar 0)")
+    ws.cell(f + 2, 3, '=SUMPRODUCT((%s&""<>"")*%s)-C%d' % (_D["C"], _D["F"], f))
+    ws.cell(f + 3, 2, "Control: Debe menos Haber (debe dar 0)")
+    ws.cell(f + 3, 3, "=C%d-D%d" % (f, f))
+    for r in range(5, f + 4):
+        for c in (3, 4, 5): ws.cell(r, c).number_format = "#,##0.00"
+    ws.column_dimensions["A"].width = 9; ws.column_dimensions["B"].width = 58
+    for col in "CDE": ws.column_dimensions[col].width = 14
+    ws.freeze_panes = "A5"
+    return len(cuentas)
+
+
+def _escribir_pyg(wb):
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter as L
+    ws = wb["PyG"]; _limpiar(ws)
+    ws["A1"] = "IBERIAN NEXUS CONSULTING SLU — NIF B27567049"; ws["A1"].font = Font(bold=True)
+    ws["A2"] = "Cuenta de Pérdidas y Ganancias 2026 · PGC PYMES abreviado · por meses"; ws["A2"].font = Font(bold=True)
+    ws["A3"] = ("Se calcula sola del Libro Diario por prefijo de cuenta (columna B). "
+                "No cuenta el asiento de regularización (concepto con «regulariz»). Ingresos en positivo, gastos en negativo.")
+    cab = ["Concepto", "Cuentas", "Acumulado"] + _MESES
+    for i, h in enumerate(cab, 1): ws.cell(4, i, h)
+    _estilo_cabecera(ws, 4, len(cab))
+    fila = {}
+    for n, (k, txt, prefs) in enumerate(_PYG):
+        r = 5 + n; fila[k] = r
+        ws.cell(r, 1, txt)
+        if k in _PYG_SUBTOT:
+            for c in range(3, 4 + len(_MESES)):
+                ws.cell(r, c, "=" + "+".join("%s%d" % (L(c), fila[x]) for x in prefs))
+            for c in range(1, 4 + len(_MESES)): ws.cell(r, c).font = Font(bold=True)
+        else:
+            ws.cell(r, 2, ", ".join(prefs))
+            ws.cell(r, 3, "=SUM(D%d:O%d)" % (r, r))
+            for j in range(len(_MESES)):
+                ws.cell(r, 4 + j, _f_saldo(prefs, -1, mes_ref="%s$4" % L(4 + j)))
+    rd = fila["D"]; rc = rd + 2
+    ws.cell(rc, 1, "Control: gastos e ingresos (grupos 6 y 7) que no entran en ninguna línea (debe dar 0)")
+    ws.cell(rc, 3, _f_saldo(["6", "7"], -1) + "-C%d" % rd)
+    ws.cell(rc + 1, 1, "Control: fechas del Diario fuera de 2026 (debe dar 0)")
+    ws.cell(rc + 1, 3, '=SUMPRODUCT((%s&""<>"")*(LEFT(%s&"",4)<>"2026"))' % (_D["C"], _D["B"]))
+    for r in range(5, rc + 2):
+        for c in range(3, 4 + len(_MESES)): ws.cell(r, c).number_format = "#,##0.00;[Red]-#,##0.00"
+    ws.column_dimensions["A"].width = 62; ws.column_dimensions["B"].width = 22
+    for c in range(3, 4 + len(_MESES)): ws.column_dimensions[L(c)].width = 12
+    ws.freeze_panes = "C5"
+    return "C%d" % rd
+
+
+def _escribir_balance(wb, celda_resultado):
+    from openpyxl.styles import Font
+    ws = wb["Balance"]; _limpiar(ws)
+    ws["A1"] = "IBERIAN NEXUS CONSULTING SLU — NIF B27567049"; ws["A1"].font = Font(bold=True)
+    ws["A2"] = "Balance de situación · PGC PYMES abreviado · a la fecha del último asiento del Diario"; ws["A2"].font = Font(bold=True)
+    ws["A3"] = "Se calcula solo del Libro Diario por prefijo de cuenta (columna B)."
+    for i, h in enumerate(["Partida", "Cuentas", "Importe"], 1): ws.cell(4, i, h)
+    _estilo_cabecera(ws, 4, 3)
+
+    def bloque(r0, titulo, lineas, lado):
+        ws.cell(r0, 1, titulo).font = Font(bold=True)
+        r = r0 + 1; filas_imp = []
+        for txt, prefs in lineas:
+            ws.cell(r, 1, txt)
+            if prefs is None:
+                ws.cell(r, 1).font = Font(bold=True)
+            elif prefs == "PYG":
+                ws.cell(r, 2, "PyG"); ws.cell(r, 3, "=PyG!%s" % celda_resultado); filas_imp.append(r)
+            elif prefs in ("551+", "551-"):
+                s = _f_saldo(["551"], +1, noreg=False)[1:]
+                ws.cell(r, 2, "551")
+                ws.cell(r, 3, ("=MAX(0,%s)" if prefs == "551+" else "=MAX(0,-(%s))") % s); filas_imp.append(r)
+            else:
+                ws.cell(r, 2, ", ".join(prefs))
+                ws.cell(r, 3, _f_saldo(prefs, lado, noreg=False)); filas_imp.append(r)
+            r += 1
+        ws.cell(r, 1, "TOTAL " + titulo).font = Font(bold=True)
+        ws.cell(r, 3, "=" + "+".join("C%d" % x for x in filas_imp)).font = Font(bold=True)
+        return r
+
+    ta = bloque(5, "ACTIVO", _ACTIVO, +1)
+    tp = bloque(ta + 2, "PATRIMONIO NETO Y PASIVO", _PASIVO, -1)
+    ws.cell(tp + 2, 1, "Control: Activo menos PN y Pasivo (debe dar 0)")
+    ws.cell(tp + 2, 3, "=ROUND(C%d-C%d,2)" % (ta, tp))
+    ws.cell(tp + 3, 1, "Estado")
+    ws.cell(tp + 3, 3, '=IF(C%d=0,"CUADRA","DESCUADRE: hay una cuenta fuera del mapa o un asiento mal hecho")' % (tp + 2))
+    for r in range(5, tp + 3): ws.cell(r, 3).number_format = "#,##0.00;[Red]-#,##0.00"
+    ws.column_dimensions["A"].width = 58; ws.column_dimensions["B"].width = 40; ws.column_dimensions["C"].width = 16
+    ws.freeze_panes = "A5"
+
+
+def _sincronizar_mayor(wb):
+    """Rehace el Libro Mayor si el Diario trae cuentas que no tienen fila."""
+    ws = wb["Libro Mayor"]
+    en_mayor = {str(ws.cell(r, 1).value).strip() for r in range(5, ws.max_row + 1)
+                if ws.cell(r, 1).value is not None}
+    nuevas = set(_cuentas_diario(wb)) - en_mayor
+    if nuevas:
+        _escribir_mayor(wb)
+        log("contable_push (mayor): cuentas nuevas en el Libro Mayor: %s" % ", ".join(sorted(nuevas)))
+    return sorted(nuevas)
+
+
+def reconstruir_calculadas():
+    """Una vez (o para reparar): reescribe Libro Mayor, PyG y Balance. Copia previa en archiv/."""
+    import openpyxl
+    ruta = os.path.join(LIBROS, CUENTAS_XLSX)
+    bak = _backup(ruta)
+    wb = openpyxl.load_workbook(ruta)
+    n = _escribir_mayor(wb)
+    celda = _escribir_pyg(wb)
+    _escribir_balance(wb, celda)
+    wb.calculation.fullCalcOnLoad = True   # openpyxl no guarda valores: que Excel recalcule al abrir
+    wb.save(ruta)
+    log("contable_push (calculadas): Mayor (%d cuentas), PyG y Balance rehechos · copia previa en archiv/%s"
+        % (n, os.path.basename(bak)))
+    return {"cuentas": n, "backup": os.path.basename(bak)}
+
+
+# ── ORDEN DE LA CARPETA DE LIBROS (13/12/2026) ─────────────────────────────
+# Decision de Benjamin del 13/12/2026: la carpeta `Libros contables` solo deja a la
+# vista los libros, el registro y la revision mas reciente. Despues de fusionar:
+#   - cada addendum YA APLICADO (esta en el marcador) pasa a `Addenda/`;
+#   - las revisiones `*_Revision*.md` pasan a `Revisiones/`, salvo la mas reciente.
+# La tarea contable de la nube sigue creando todo en la raiz (mismo parentId): no
+# cambia su prompt. Mover con Drive para escritorio conserva el ID de Drive.
+# El script no crea las carpetas (S6): si faltan, no mueve nada y lo dice.
+CARPETA_ADDENDA    = "Addenda"
+CARPETA_REVISIONES = "Revisiones"
+
+
+def _ordenar_carpeta():
+    movidos = {"addenda": 0, "revisiones": 0}
+    d_add = os.path.join(LIBROS, CARPETA_ADDENDA)
+    d_rev = os.path.join(LIBROS, CARPETA_REVISIONES)
+    if not (os.path.isdir(d_add) and os.path.isdir(d_rev)):
+        log("contable_push (orden): faltan %s/ o %s/ en Libros contables, no muevo nada"
+            % (CARPETA_ADDENDA, CARPETA_REVISIONES))
+        return {"error": "faltan carpetas"}
+    try:
+        aplicados = set(json.load(open(os.path.join(AICOS_ROOT, "00_Global", MARCADOR))))
+    except Exception:
+        aplicados = set()
+    for ruta in sorted(glob.glob(os.path.join(LIBROS, "*_Registro_Addendum*.json"))):
+        fn = os.path.basename(ruta)
+        if fn not in aplicados:
+            continue                      # sin fusionar: se queda en la raiz
+        if os.path.exists(os.path.join(d_add, fn)):
+            log("contable_push (orden): %s ya esta en %s/, lo dejo" % (fn, CARPETA_ADDENDA)); continue
+        shutil.move(ruta, os.path.join(d_add, fn)); movidos["addenda"] += 1
+    revs = sorted(f for f in os.listdir(LIBROS) if f.endswith(".md") and "_Revision" in f)
+    for fn in revs[:-1]:                  # la mas reciente (por nombre AAAAMMDD_) se queda
+        if os.path.exists(os.path.join(d_rev, fn)):
+            log("contable_push (orden): %s ya esta en %s/, lo dejo" % (fn, CARPETA_REVISIONES)); continue
+        shutil.move(os.path.join(LIBROS, fn), os.path.join(d_rev, fn)); movidos["revisiones"] += 1
+    if any(movidos.values()):
+        log("contable_push (orden): %d addenda a %s/, %d revisiones a %s/"
+            % (movidos["addenda"], CARPETA_ADDENDA, movidos["revisiones"], CARPETA_REVISIONES))
+    return movidos
+
+
 def run():
     res_add = {}
     try:
@@ -394,6 +689,12 @@ def run():
     except Exception as e:
         log("contable_push: fallo fusionando addenda del registro (%s)" % e)
         res_add = {"addenda": -1, "error": str(e)[:200]}
+    if res_add.get("addenda", 0) >= 0 and "error" not in res_add:
+        try:
+            res_add["orden"] = _ordenar_carpeta()
+        except Exception as e:
+            log("contable_push (orden): fallo (%s)" % e)
+            res_add["orden"] = {"error": str(e)[:200]}
     os.makedirs(JOBS, exist_ok=True)
     os.makedirs(APLICADOS, exist_ok=True)
     os.makedirs(RECHAZOS, exist_ok=True)
@@ -439,6 +740,12 @@ def run():
                 for i, op in enumerate(ops, 1):
                     e = _aplicar(wb, op)
                     if e: errs.append("op %d (%s): %s" % (i, op.get("op"), e))
+                if not errs and fichero == CUENTAS_XLSX:
+                    try:
+                        _sincronizar_mayor(wb)
+                        wb.calculation.fullCalcOnLoad = True
+                    except Exception as e:
+                        log("contable_push (mayor): no pude sincronizar (%s)" % e)
                 if errs:
                     # TODO O NADA: un libro a medio aplicar es peor que uno sin tocar
                     wb.close()
@@ -481,4 +788,8 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "calculadas":
+        print(reconstruir_calculadas())
+    else:
+        run()
