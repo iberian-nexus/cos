@@ -60,10 +60,14 @@ MAX_LLAMADAS = 6
 MAX_MENSAJES = 4
 HORIZONTE = 7                      # dias laborables
 TARDE_DESDE = 15 * 60
+# 14/12/2026 (Benjamin): ventana de tarde-noche solo para llamadas y mensajes de leads (no para reuniones)
+VENTANA_NOCHE = ("19:00", "20:30")
+# Huecos que Benjamin abre a mano para bloques de leads (anula lo ocupado en esa franja). Caducan solos con la fecha.
+HUECOS_EXTRA = {"2026-12-16": [("12:00", "13:00")]}
 HORA_MIN, HORA_MAX = 7 * 60 + 30, 21 * 60 + 30
 GAPS = {1: 1, 2: 2, 3: 3, 4: 4}    # dias laborables desde el ultimo toque
 REVISION_DIAS = 5                  # dias naturales sin actividad anotada -> bloque de revision
-CERRADOS = {"descartado", "pre-reserva", "reserva firme", "visita hecha"}
+CERRADOS = {"descartado", "reserva firme", "visita hecha"}   # 14/12/2026: "pre-reserva" sale: tiene revision a los 2 dias (Benjamin)
 SKIP = re.compile(r"(aplazado|lista de espera|tras las elecciones|ella te avisa|sin acci[oó]n|esperar[aá]? ella)", re.I)
 ES_MENSAJE = re.compile(r"^\s*(último mensaje|ultimo mensaje|mensaje|seguimiento por whatsapp|escribir)", re.I)
 HORA = re.compile(r"(\d{1,2}):(\d{2})")
@@ -171,7 +175,14 @@ def _paso(l, h, hoy):
     if ult_lead and str(ult_lead.get("res") or "").strip().lower() == "posible descarte":
         return None, "posible descarte"
     if SKIP.search(acc):
-        return None, "aplazado"
+        # 14/12/2026 (Benjamin): "si no hay noticias en 2 dias, la cita reaparece". Un aplazado con fecha vencida (Alicia: "tras las
+        # elecciones", fecha 03/12) o sin fecha y 14 dias callado vuelve al embudo. Antes quedaba aparcado para siempre.
+        _act = [_fecha(x["fecha"]) for x in h if _fecha(x["fecha"])]
+        _ult = max(_act) if _act else None
+        _vencido = bool(l["proxima"] and l["proxima"] <= hoy)
+        _callado = bool(not l["proxima"] and _ult and (hoy - _ult).days >= 14)
+        if not (_vencido or _callado):
+            return None, "aplazado"
     toques = [x for x in h if x["quien"].strip().lower() not in ("lead", "agencia", "none", "")]
     dias = sorted({_fecha(x["fecha"]) for x in toques if _fecha(x["fecha"])})
     n = len(dias)
@@ -203,11 +214,21 @@ def _paso(l, h, hoy):
     # 3) manual: fecha proxima posterior al ultimo toque
     minstart = 0
     hm = HORA.search(acc)
+    if hm and l["proxima"] and l["proxima"] < hoy:
+        hm = None        # 14/12/2026: Ana Gema quedo 5 dias sin bloque por "bloque 18:55" de un dia pasado (minstart 18:55 no cabia)
     if hm:
         minstart = int(hm.group(1)) * 60 + int(hm.group(2))
     if l["proxima"] and (not ultimo or l["proxima"] > ultimo):
         tipo = "mensaje" if (ES_MENSAJE.search(acc) or not tel) else "llamada"
         return dict(base, tipo=tipo, due=max(l["proxima"], hoy), minstart=minstart, prio=0 if hm else 2, motivo="fecha fijada"), None
+
+    # 3b) pre-reserva (14/12/2026): sin cadencia de reintentos; si pasan 2 dias sin actividad anotada, revision
+    if est == "pre-reserva":
+        act = [_fecha(x["fecha"]) for x in h if _fecha(x["fecha"])]
+        ult_act = max(act) if act else (ultimo or hoy)
+        due = max(_prox_lab(ult_act + datetime.timedelta(days=2)), hoy)
+        return dict(base, tipo="mensaje", due=due, minstart=0, prio=2, revision=True, prereserva=True, ult_act=ult_act,
+                    motivo="pre-reserva: 2 días sin actividad anotada"), None
 
     # 4) ruta
     if n >= 5:
@@ -245,6 +266,10 @@ def _guion(p, l):
 
 def _guion0(p, l):
     t, n, mot = p["tipo"], p["n"], p["motivo"]
+    if p.get("prereserva"):
+        f = p.get("ult_act")
+        return ("Pre-reserva sin actividad anotada desde el %s. Pregunta cómo va (banco, documentación, dudas) y fija el siguiente paso. "
+                "Si ya hablaste con esta persona, cuéntamelo en el chat y lo anoto." % (f.strftime("%d/%m") if f else "?"))
     if p.get("revision"):
         f = p.get("ult_act")
         return ("Sin actividad anotada desde el %s. Decide: volver a contactar (llamada o WhatsApp) o cerrarlo como Descartado. "
@@ -396,6 +421,8 @@ def _ocupado(dispo, dia, almuerzo, extra):
             continue
         if re.match(r"^\u23f3 (\U0001F4DE|\U0001F4AC)", b.get("titulo") or ""):
             continue            # bloques de llamada propios: no ocupan hueco (los que se mantienen se reponen aparte)
+        if (b.get("titulo") or "").strip().endswith("?"):
+            continue            # evento tentativo ("Notar?"): no bloquea bloques de leads (14/12/2026)
         if b.get("all_day"):
             return None
         ini, fin = _m(b["start"][11:16]), _m(b["end"][11:16])
@@ -409,6 +436,18 @@ def _ocupado(dispo, dia, almuerzo, extra):
     if almuerzo:
         fuera.append((_m(almuerzo[0]), _m(almuerzo[1])))
     fuera.extend(extra)
+    for ea, eb in HUECOS_EXTRA.get(fecha, []):
+        ea, eb = _m(ea), _m(eb)
+        corte = []
+        for x, y in fuera:
+            if y <= ea or x >= eb:
+                corte.append((x, y))
+                continue
+            if x < ea:
+                corte.append((x, ea))
+            if y > eb:
+                corte.append((eb, y))
+        fuera = corte
     return sorted(fuera)
 
 
@@ -748,7 +787,7 @@ def run(dry=False):
         if ocup is None:
             continue
         desde = (ahora.hour * 60 + ahora.minute + 10) if dia == hoy else 0
-        segs = _orden_pref(_huecos(ocup, ventana, desde))
+        segs = _orden_pref(_huecos(ocup, ventana, desde)) + _huecos(ocup, VENTANA_NOCHE, max(desde, _m(ventana[1])))
         hueco = sum(b - a for a, b in segs)
         cupo_ll = min(MAX_LLAMADAS - sum(1 for p in pend_hoy if p["id"] in mantener and p["tipo"] == "llamada"), hueco // HUECO_POR_LLAMADA)
         cupo_ms = MAX_MENSAJES

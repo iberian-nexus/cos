@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """AI-CoS - Leads de Galaxia 31 -> Excel de seguimiento de Benjamin (01/10/2026).
 
-QUE HACE (cada pasada L-V 08:30-20:30 hora del Mac, desde 19/11/2026; antes 1 vez al dia):
+QUE HACE (cada pasada, 7 dias, 08:30-20:30 hora del Mac; desde 14/12/2026 tambien sabado y domingo; antes L-V desde 19/11/2026):
   1. Busca en el Gmail de WM los avisos nuevos de Galaxia 31 (Idealista mensaje y
      llamada, pisos.com, formulario web de WhyMalaga) desde la ultima pasada buena.
   2. Lead que NO esta en el Excel (por telefono, email o -sin ninguno- nombre):
@@ -29,7 +29,7 @@ CARPETA = ("/Users/benjaminb./Library/CloudStorage/GoogleDrive-benjamin@whymalag
 EXCEL = "20261001_Galaxia31_Leads_Seguimiento.xlsx"
 ESTADO = os.path.join(AICOS_ROOT, "WS_WhyMalaga", "galaxia_leads_estado.json")
 VENTANA = (datetime.time(8, 30), datetime.time(20, 30))   # 19/11/2026: antes 1 vez al dia 09:00-09:50; ahora cada pasada, para llamar a un lead nuevo en <30 min
-DIAS = {0, 1, 2, 3, 4}            # L-V, como el Scan de las 09:00
+DIAS = {0, 1, 2, 3, 4, 5, 6}   # 14/12/2026: todos los dias. Los leads del sabado y domingo esperaban al lunes 08:30 y su bloque de llamada salia 1-2 pasadas despues (Benjamin)
 EDICION_MIN = 5 * 60            # 19/11/2026: antes 15 min
 QUERY = ("(galaxia OR Argamasilla OR 112651630 OR 112699011 OR 112699105 OR "
          "from:noresponder@idealista.com) after:{desde} -in:spam -in:trash")

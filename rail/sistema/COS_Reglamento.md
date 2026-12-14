@@ -147,6 +147,7 @@ Las lecciones nuevas las escriben el Médico (PASO 7b) y el Auditor al final de 
 
 **WM**
 - Reglas de Galaxia 31 para los leads. Las propuestas de respuesta salen en el Tablero, pestaña WhatsApp, y nunca se envían solas.
+- Siempre que un chat o un texto nombre a un lead de Galaxia 31 (listas, tablas, resúmenes, borradores), el teléfono va justo detrás del nombre: «Susana (620 27 32 46)». Benjamin no tiene a los leads en su móvil y los necesita para llamar o comprobar. Sin excepción, también en las respuestas cortas (decidido el 14/12/2026).
 
 **NEX**
 - Nombres exclusivos de NEX: Iberian Nexus, Chargia, NetworkCore, Oriteral, Mila, JI Asesores. De WM: WhyMalaga, Galaxia 31, malaga.leben. La lista la edita Benjamin en `~/cos/config/frontera.json`.

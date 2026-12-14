@@ -660,6 +660,44 @@ def anadir_manual(entrada, origen, ahora=None):
     return clave
 
 
+def _mtime_dictado(clave):
+    """14/12/2026: hora real en que se creo el fichero dictado (su mtime en todo_deltas/remotos/procesados).
+    `creado` es la hora en que la pasada lo recogio, hasta 10 min despues: Benjamin ya habia copiado el
+    texto del chat y enviado el WhatsApp antes, y la propuesta no se cerraba nunca."""
+    origen = str(clave or "")
+    if not origen.startswith("manual:"):
+        return None
+    for sub in ("procesados", ""):
+        ruta = os.path.join(GLOBAL, "todo_deltas", "remotos", sub, origen[7:] + ".json")
+        try:
+            return datetime.fromtimestamp(os.path.getmtime(ruta))
+        except OSError:
+            continue
+    return None
+
+
+def _msgs_galaxia_tel(telefono):
+    """14/12/2026: mensajes (fecha naive local, yo) del chat de un lead de Galaxia por telefono. Los leads
+    no estan en la lista blanca, asi que sus propuestas dictadas no tenian jid y no se cerraban."""
+    t = _tel_es(telefono)
+    if not t:
+        return []
+    try:
+        leads = json.load(open(GALAXIA, encoding="utf-8")).get("leads") or []
+    except Exception:
+        return []
+    out = []
+    for L in leads:
+        if _tel_es(L.get("telefono")) and _tel_es(L.get("telefono"))[-9:] == t[-9:]:
+            for m in L.get("mensajes") or []:
+                try:
+                    f = datetime.fromisoformat(m["fecha"]).replace(tzinfo=None)
+                except Exception:
+                    continue
+                out.append({"fecha": f, "yo": m.get("quien") == "Benjamin"})
+    return out
+
+
 def _manuales(estado, chats, blancos, tels):
     """Completa el telefono de las propuestas dictadas (por nombre en la lista blanca o en los
     leads de Galaxia) y las da por contestadas cuando Benjamin escribe en ese chat despues."""
@@ -695,6 +733,11 @@ def _manuales(estado, chats, blancos, tels):
             creado = datetime.fromisoformat(j.get("creado"))
         except Exception:
             continue
+        real = _mtime_dictado(j.get("clave"))
+        if real and real < creado:
+            creado = real
+        if not msgs:
+            msgs = _msgs_galaxia_tel(j.get("telefono"))
         if any(m["yo"] and m["fecha"] > creado for m in msgs):
             j["respondido"] = True
         elif str(j.get("clave") or "").startswith("g31-primero:") and \
