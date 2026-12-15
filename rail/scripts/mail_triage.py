@@ -404,9 +404,10 @@ def _correos_previos(interlocutor, thread_id):
     return filas[-6:]
 
 
-# 08/12/2026 (Medico): el borrador va solo al remitente. El de Compass (04/12) saludaba a
-# Ivan y solo iba a Xavi. No se añade a nadie en copia: se avisa en el bloque de arriba.
+# 08/12/2026 (Medico): el borrador iba solo al remitente y se avisaba arriba.
+# 15/12/2026 (Benjamin): responde A TODOS los del ultimo entrante (borrador_mime.responder_a_todos).
 _OTROS = {}   # thread_id -> direcciones del ultimo entrante que no son el remitente ni tu
+_CAB_ENTRANTE = {}   # thread_id -> cabeceras del ultimo entrante (para responder a todos)
 
 
 def _otros_destinatarios(hh, mi_correo):
@@ -446,6 +447,7 @@ def _hilo(svc, thread_id, mi_correo):
             mid = _header(hh, "Message-ID")
             ref = _header(hh, "References")
             _OTROS[thread_id] = _otros_destinatarios(hh, mi_correo)
+            _CAB_ENTRANTE[thread_id] = hh
     return mensajes, ultimo_mio, mid, ref
 
 
@@ -919,10 +921,9 @@ def _crear_borrador(svc, thread_id, para, asunto, cuerpo, fuentes, in_reply_to, 
     if faltan:
         cabeza += "\nFalta: " + "; ".join(faltan)
     cabeza += "\nFuentes usadas: " + ("; ".join(fuentes) or "—")
-    otros = [o for o in _OTROS.get(thread_id) or [] if o != (para or "").lower()]
-    if otros:
-        cabeza += "\nVa solo a %s. En el último correo estaban también: %s%s" % (
-            para, ", ".join(otros[:6]), " y %d más" % (len(otros) - 6) if len(otros) > 6 else "")
+    # 15/12/2026 (Benjamin): responder a todos. Sustituye al aviso «Va solo a X».
+    para_l, cc_l = borrador_mime.responder_a_todos(
+        _CAB_ENTRANTE.get(thread_id) or [], borrador_mime.mis_direcciones(svc), to=[para] if para else [])
     rel = _relativas(cuerpo)
     if rel:
         cabeza += "\nEscrito el %s. Si lo envías otro día, revisa: %s" % (
@@ -930,8 +931,8 @@ def _crear_borrador(svc, thread_id, para, asunto, cuerpo, fuentes, in_reply_to, 
     cabeza += "\n" + RAYA
     # 24/09: HTML + firma de la cuenta. En text/plain Gmail cortaba las lineas
     # a ~70 caracteres al enviar (ver borrador_mime.py).
-    raw = borrador_mime.construir(cabeza + "\n\n" + cuerpo.strip(), para=para,
-                                  asunto=asunto, in_reply_to=in_reply_to,
+    raw = borrador_mime.construir(cabeza + "\n\n" + cuerpo.strip(), para=para_l or para,
+                                  cc=cc_l, asunto=asunto, in_reply_to=in_reply_to,
                                   references=references,
                                   firma=borrador_mime.firma_html(svc))
     return ejecutar(svc.users().drafts().create(

@@ -9,6 +9,8 @@
              cuerpo empieza con "[FALTA: adjunto X]". Solo entregables del CoS:
              NDA y anexos los adjunta Benjamin. Sin thread_id se busca el hilo
              por destinatario + asunto (60 dias); solo con UNA coincidencia.
+             Con hilo, responde A TODOS los del ultimo mensaje real (15/12/2026);
+             solo a lo que trae el job si lleva "responder_a_todos": false.
              [,"reemplaza":{"draft_id","hash","motivo","evidencia"}] -> reescribe un
              borrador del CoS solo si su huella sigue intacta (13/11/2026).
 - borrar_borrador: {"type":"borrar_borrador","account":"eph|wm|nex","draft_id","hash",
@@ -240,15 +242,34 @@ def _draft(svc, job):
         # 'dives' en rojo. Ahora se crea como correo nuevo y se dice en el log.
         try:
             th = svc.users().threads().get(userId="me", id=job["thread_id"], format="metadata",
-                                           metadataHeaders=["Message-ID", "Message-Id", "References", "Subject"]).execute()
+                                           metadataHeaders=["Message-ID", "Message-Id", "References", "Subject",
+                                                            "From", "To", "Cc", "Reply-To"]).execute()
         except Exception as e:
             if getattr(getattr(e, "resp", None), "status", None) not in (404, "404"):
                 raise
             log("draft: hilo %s no existe (404) -> correo nuevo" % job["thread_id"])
             job = dict(job, thread_id=None)
+    nota_todos = ""
     if th is not None:
-        ult = (th.get("messages") or [{}])[-1]
+        # 15/12/2026: se contesta al ultimo mensaje REAL del hilo. Antes podia ser un
+        # borrador (Gmail los devuelve dentro del hilo) y el In-Reply-To apuntaba a un
+        # correo que nunca salio.
+        _msgs = th.get("messages") or [{}]
+        ult = ([m for m in _msgs if "DRAFT" not in (m.get("labelIds") or [])] or _msgs)[-1]
         hh = ult.get("payload", {}).get("headers", [])
+        # 15/12/2026 (Benjamin): responder a todos. Opt-out solo con "responder_a_todos": false.
+        if job.get("responder_a_todos", True) is not False:
+            _to0 = job.get("to") or []
+            _to0 = [_to0] if isinstance(_to0, str) else list(_to0)
+            _cc0 = job.get("cc") or []
+            _cc0 = [_cc0] if isinstance(_cc0, str) else list(_cc0)
+            _mias = borrador_mime.mis_direcciones(svc)
+            _b_to, _b_cc = borrador_mime.responder_a_todos([], _mias, _to0, _cc0)
+            _to, _cc = borrador_mime.responder_a_todos(hh, _mias, _to0, _cc0)
+            _extra = len(_to) + len(_cc) - len(_b_to) - len(_b_cc)
+            job = dict(job, to=_to, cc=_cc)
+            if _extra > 0:
+                nota_todos = " a todos(+%d)" % _extra
         irt = _header(hh, "Message-ID") or _header(hh, "Message-Id") or ""
         refs = _header(hh, "References") or ""
         orig = (_header(hh, "Subject") or "").strip()
@@ -309,7 +330,7 @@ def _draft(svc, job):
                           f, ensure_ascii=False, indent=1)
         except Exception as e:
             log("draft: no pude enlazar el hilo %s a %s (%s)" % (hilo, job.get("task_id"), e))
-    return ("draft OK" + nota_rem + (" (hilo, in-reply-to)" if irt else "")
+    return ("draft OK" + nota_rem + (" (hilo, in-reply-to)" if irt else "") + nota_todos
             + (" adjuntos=%d" % len(adjuntos) if adjuntos else "")
             + (" FALTAN=%d" % len(faltas) if faltas else "")
             + (" [%s]" % nota_hilo if nota_hilo else "")

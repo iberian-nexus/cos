@@ -50,6 +50,7 @@ MSGS_CONTEXTO = 30    # ultimos mensajes del chat que van al dossier
 CHARS_CHAT   = 6000
 MAX_EJEMPLOS = 8      # mensajes de Benjamin en ese chat, para imitar su forma
 DIAS_INFORME = 3      # borradores que siguen visibles en Hoy
+HORAS_VIGENCIA = 48   # 15/12/2026: vigencia de una propuesta en el Tablero (antes 3 dias por fecha)
 
 # Palabras de nombres de grupo que no identifican a nadie: sin esto,
 # "EPHEMERALL GROUP BRASIL" traeria todas las actas que dicen "Ephemerall".
@@ -448,18 +449,42 @@ def _escribir_informe(juicios):
     os.replace(tmp, INFORME)
 
 
+def _contacto_clave(j):
+    """15/12/2026: clave de contacto para no mostrar dos propuestas de la misma persona
+    (el mismo contacto puede llegar con jid distinto o con y sin telefono en el nombre)."""
+    nombre = re.sub(r"\s*\(.*?\)\s*", " ", str(j.get("chat") or j.get("para") or "")).strip()
+    return (str(j.get("ws") or ""), _n(nombre))
+
+
+def _vigente(j, ahora, horas):
+    """15/12/2026: la propuesta caduca a las `horas` desde que se aplico (antes, 3 dias por fecha)."""
+    ap = j.get("aplicado") or ""
+    try:
+        return datetime.fromisoformat(ap) >= ahora - timedelta(hours=horas)
+    except Exception:
+        return str(j.get("dia", "")) >= (ahora - timedelta(days=2)).strftime("%Y-%m-%d")
+
+
 def borradores_vivos():
-    """Para tablero.py (seccion 💬 de Hoy): borradores pendientes de los ultimos dias."""
+    """Para tablero.py (seccion 💬 de Hoy y pestaña WhatsApp): borradores pendientes.
+    15/12/2026 (Benjamin): caducan a las 48 h y de cada contacto solo queda el mas reciente."""
     try:
         est = json.load(open(ESTADO, encoding="utf-8"))
     except Exception:
         return []
-    lim = (datetime.now() - timedelta(days=DIAS_INFORME)).strftime("%Y-%m-%d")
+    ahora = datetime.now()
     out = [dict(j, clave=j.get("clave") or c) for c, j in (est.get("juicios") or {}).items()
-           if j.get("dia", "") >= lim and j.get("requiere_respuesta") and not j.get("respondido")
+           if _vigente(j, ahora, HORAS_VIGENCIA) and j.get("requiere_respuesta") and not j.get("respondido")
            and not j.get("retirada")]
     out.sort(key=lambda j: j.get("aplicado", ""), reverse=True)
-    return out
+    vistos, res = set(), []
+    for j in out:
+        k = _contacto_clave(j)
+        if k[1] and k in vistos:
+            continue
+        vistos.add(k)
+        res.append(j)
+    return res
 
 
 # 09/12/2026 (Benjamin: "un boton para desestimarlo desde el tablero"): la X de la columna
@@ -696,6 +721,38 @@ def _msgs_galaxia_tel(telefono):
                     continue
                 out.append({"fecha": f, "yo": m.get("quien") == "Benjamin"})
     return out
+
+
+def _enviado_similar(estado, chats):
+    """15/12/2026 (Benjamin): da por respondida una propuesta si Benjamin envio, despues de crearla,
+    un mensaje que dice casi lo mismo (>= 60 % de las palabras de 4+ letras del mas corto, y al menos 5
+    en comun), aunque el chat tenga otro jid. Marca `respondido_por`. Devuelve cuantas cerro."""
+    def pal(s):
+        return set(re.findall(r"[a-z]{4,}", _n(s)))
+    mios = []
+    for msgs in chats.values():
+        for m in msgs or []:
+            if m.get("yo") and m.get("texto") and not str(m["texto"]).startswith("[sin texto"):
+                mios.append((m["fecha"], pal(m["texto"])))
+    n = 0
+    for j in estado.get("juicios", {}).values():
+        if j.get("respondido") or j.get("retirada") or not j.get("requiere_respuesta") or not j.get("borrador"):
+            continue
+        try:
+            desde = datetime.fromisoformat(j.get("aplicado") or j.get("creado"))
+        except Exception:
+            continue
+        b = pal(j["borrador"])
+        for f, p in mios:
+            if f <= desde or not b or not p:
+                continue
+            comun = len(b & p)
+            if comun >= 5 and comun / float(min(len(b), len(p))) >= 0.6:
+                j["respondido"] = True
+                j["respondido_por"] = "similitud"
+                n += 1
+                break
+    return n
 
 
 def _manuales(estado, chats, blancos, tels):
@@ -1080,6 +1137,12 @@ def run():
             # 2a-bis) 03/12/2026: propuestas dictadas por voz o chat (telefono y si ya se envio)
             try:
                 _manuales(estado, chats, blancos, tels)
+                try:
+                    _ns = _enviado_similar(estado, chats)
+                    if _ns:
+                        log("whatsapp_triage: %d propuesta(s) cerradas por similitud con lo enviado" % _ns)
+                except Exception as _e:
+                    log("whatsapp_triage: similitud fallo (%s)" % _e)
             except Exception as e:
                 log("whatsapp_triage: propuestas dictadas no revisadas (%s)" % e)
 

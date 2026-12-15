@@ -27,6 +27,70 @@ from email import encoders
 _FIRMAS = {}   # cache por servicio/cuenta dentro de la pasada
 
 
+# 15/12/2026 (Benjamin): toda respuesta del CoS va a TODOS los del correo al que
+# contesta, como el boton «Responder a todos» de Gmail. Antes el triaje la mandaba
+# solo al remitente (Medico 08/12) y el job draft solo a lo que trajera el job.
+_MIAS = {}
+
+def mis_direcciones(svc, extra=()):
+    """Direcciones propias de la cuenta (principal y alias sendAs), en minusculas.
+    Si Gmail no las da, al menos las de `extra`."""
+    k = id(svc)
+    if k not in _MIAS:
+        s = set()
+        try:
+            r = svc.users().settings().sendAs().list(userId="me").execute()
+            s |= {(x.get("sendAsEmail") or "").strip().lower() for x in r.get("sendAs", []) or []}
+        except Exception:
+            pass
+        try:
+            s.add((svc.users().getProfile(userId="me").execute().get("emailAddress") or "").strip().lower())
+        except Exception:
+            pass
+        s.discard("")
+        _MIAS[k] = s
+    return _MIAS[k] | {e.strip().lower() for e in extra if e}
+
+
+def _cab(hh, nombre):
+    for h in hh or []:
+        if (h.get("name") or "").lower() == nombre.lower():
+            return h.get("value") or ""
+    return ""
+
+
+def responder_a_todos(hh, mias, to=None, cc=None):
+    """(to, cc) de «Responder a todos» a partir de las cabeceras `hh` del mensaje
+    al que se contesta (formato de la API de Gmail). Lo que ya trae el borrador
+    (`to`, `cc`) se queda donde esta; se anade el resto sin repetir y sin las
+    direcciones propias. Si el mensaje es de Benjamin, se contesta a sus
+    destinatarios; si no, al remitente (o su Reply-To) mas los Para, y los Cc en copia."""
+    from email.utils import getaddresses
+    mias = {m.lower() for m in mias or ()}
+    def lista(x):
+        return [] if not x else ([x] if isinstance(x, str) else [v for v in x if v])
+    remite = getaddresses([_cab(hh, "From")])
+    es_mio = any((a or "").strip().lower() in mias for _, a in remite)
+    base_to = getaddresses([_cab(hh, "To")]) if es_mio else \
+        getaddresses([_cab(hh, "Reply-To") or _cab(hh, "From"), _cab(hh, "To")])
+    base_cc = getaddresses([_cab(hh, "Cc")])
+    vistos = set(mias)
+    out_to, out_cc = [], []
+    def meter(dest, pares):
+        for n, a in pares:
+            a = (a or "").strip()
+            if "@" not in a or a.lower() in vistos:
+                continue
+            vistos.add(a.lower())
+            n = (n or "").replace('"', "").strip()
+            dest.append('"%s" <%s>' % (n, a) if n else a)
+    meter(out_to, getaddresses(lista(to)))
+    meter(out_cc, getaddresses(lista(cc)))
+    meter(out_to, base_to)
+    meter(out_cc, base_cc)
+    return out_to, out_cc
+
+
 def firma_html(svc):
     """Firma HTML de la direccion principal de la cuenta, tal como la tiene
     configurada Gmail. Si no se puede leer (permiso, red), cadena vacia: el
