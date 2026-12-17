@@ -168,7 +168,7 @@ def _paso(l, h, hoy):
     """Siguiente paso del lead o (None, motivo)."""
     est = str(l["estado"] or "").strip().lower()
     acc = str(l["accion"] or "")
-    if est in CERRADOS:
+    if est in CERRADOS or est.startswith("descartado"):   # 16/12/2026: "Descartado de momento" tambien es cerrado (Beatriz volvia por la regla de aplazados)
         return None, "cerrado"
     # el ultimo mensaje del lead es un posible descarte ("no estoy interesada"): sin paso hasta que Benjamin decida
     ult_lead = next((x for x in reversed(h) if x["quien"].strip().lower() == "lead"), None)
@@ -276,7 +276,7 @@ def _guion0(p, l):
                 "Si ya hablaste con esta persona, cuéntamelo en el chat y lo anoto." % (f.strftime("%d/%m") if f else "?"))
     if _es_tra(l) and not mot.startswith(("confirmar", "post", "respuesta")):
         if n == 0:
-            return ("Presentación: soy Benjamin, de Why Malaga. Trastero de 35 m² en Puerto de la Torre, 40.000 € + IVA. "
+            return ("Presentación: soy Benjamin, de Why Malaga. Trastero de 35 m² en Puerto de la Torre, 40.000 €. "
                     "Pregunta para qué lo necesita (almacén, negocio) y cuándo puede ver el plano en la oficina. "
                     "Si no contesta, WhatsApp con 'llámame cuando puedas'. No hables de la cooperativa ni del plazo de entrega salvo que lo pregunte.")
         return ("Reintento %d sobre el trastero de 35 m². Pregunta para qué lo necesita y ofrécele ver el plano en la oficina. "
@@ -297,7 +297,134 @@ def _guion0(p, l):
 TEL_BENJAMIN = "660 588 816"
 
 
+# 16/12/2026 (Benjamin): "si cambia algo solo avisa que habia cambio, pero no cambia el mensaje".
+# El texto de WhatsApp del bloque ya no sale de una plantilla por tipo de paso: lo escribe el juez del raiL
+# (llm.py, el mismo de whatsapp_triage) con el historial del Excel y el chat delante, y se rehace cuando cambia
+# la "huella" del lead. Si el juez no esta disponible o el texto no pasa la validacion, queda la plantilla de siempre.
+import hashlib
+MSG_ESTADO = os.path.join(AICOS_ROOT, "00_Global", "galaxia_mensajes_estado.json")   # lo escribe SOLO este script
+VERSION_MSG = "1"
+MAX_LLM_PASADA = 4
+_MSG = {}          # lead -> texto que _wa_si_no_contesta debe devolver mientras se monta una descripcion
+_LLM = {"ok": None, "llamadas": 0}
+
+SISTEMA_MSG = (
+    "Eres el asistente de Benjamin Bartsch (WhyMalaga). Escribes UN WhatsApp que el enviara a un lead de la promocion "
+    "Galaxia 31 (Puerto de la Torre, Malaga). Recibes el estado del lead, el paso que Benjamin va a dar hoy, su historial "
+    "en el Excel y el chat de WhatsApp. El mensaje tiene que encajar con lo que ya se hablo: si Benjamin acaba de contestar "
+    "sus preguntas o el lead dijo que contestaria, no repitas informacion ni preguntes lo que ya sabes. Si el paso es una "
+    "llamada, el texto es el WhatsApp que se manda si no contesta (breve; pide cuando llamar o ofrece una hora). Si el paso "
+    "es un mensaje, es el seguimiento. Espanol de Espana, tuteo, de una a tres frases cortas, cercano, empieza por 'Hola <nombre>,'. "
+    "Sin guiones en medio de frase, sin 'con calma', sin enumeraciones de tres, sin 'no es X, sino Y', sin cierres de cartel. "
+    "No inventes datos, fechas ni condiciones que no esten en lo que recibes. Condiciones ofrecidas de palabra y no confirmadas "
+    "por escrito (como 20 % + 10 % o 20 % + 80 %) solo se mencionan si ya aparecen en un mensaje que Benjamin envio. "
+    "Reglas fijas de Benjamin: ")
+ESQUEMA_MSG = '{"texto": "el WhatsApp listo para enviar"}'
+
+
+def _reglas_galaxia():
+    try:
+        import whatsapp_triage as _wt
+        return list(_wt.REGLAS_GALAXIA)
+    except Exception:
+        return ["No decir 'cooperativa' hasta que el lead quiera cita.", "Decir 'algunas reservadas', en plural.",
+                "Precios sin IVA, sin escribir '+ IVA'. No poner el telefono de Benjamin.",
+                "Si ya hubo contacto, no volver a presentarse."]
+
+
+def _huella_lead(l, h, wl, p):
+    msgs = (wl or {}).get("mensajes") or []
+    um = msgs[-1] if msgs else {}
+    uh = h[-1] if h else {}
+    base = "|".join(str(x) for x in (VERSION_MSG, l.get("estado"), l.get("accion"), l.get("proxima"),
+                                     p["tipo"] if p else "", p["n"] if p else "", uh.get("fecha"), uh.get("quien"), len(h),
+                                     um.get("fecha"), um.get("quien"), len(msgs)))
+    return hashlib.sha1(base.encode("utf-8")).hexdigest()[:12]
+
+
+def _dossier_msg(p, l, h, wl):
+    msgs = (wl or {}).get("mensajes") or []
+    return {"hoy": datetime.date.today().isoformat(),
+            "lead": {"nombre": str(l["nombre"] or "").split(" ")[0].title(), "unidad": _unidad_corta(l),
+                     "precio_sin_iva": l["precio"], "estado": l["estado"], "proxima_accion": l["accion"],
+                     "notas": str(l["notas"] or "")[:600]},
+            "paso_de_hoy": {"tipo": p["tipo"], "intento": p["n"], "motivo": p["motivo"]},
+            "historial_excel": [{"fecha": str(x["fecha"])[:16], "canal": x.get("canal"), "quien": x["quien"],
+                                 "que": str(x.get("que") or "")[:300], "resultado": x.get("res")} for x in h[-12:]],
+            "chat_whatsapp": [{"fecha": str(m.get("fecha"))[:16], "quien": m.get("quien"),
+                               "texto": str(m.get("texto") or "")[:300]} for m in msgs[-14:]]}
+
+
+def _valida_msg(t, chat_txt):
+    if not t or not (20 <= len(t) <= 520) or not t.startswith("Hola"):
+        return False
+    bajo = t.lower()
+    if "\u2014" in t or "\u2013" in t or "+ iva" in bajo or "con calma" in bajo or "660 588 816" in t or "660588816" in t:
+        return False
+    if "cooperativa" in bajo and "cooperativa" not in chat_txt:
+        return False
+    return True
+
+
+def _estado_msg():
+    try:
+        return json.load(open(MSG_ESTADO, encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _guardar_msg(d):
+    tmp = MSG_ESTADO + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(d, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, MSG_ESTADO)
+
+
+def _mensaje(p, l, h, wl, hu, permitir=True):
+    """(texto, estable). estable=True: sale del juez o de la cache con la misma huella. False: plantilla de reserva."""
+    est = _estado_msg()
+    c = est.get(l["id"]) or {}
+    if c.get("huella") == hu and c.get("texto"):
+        return c["texto"], True
+    plantilla = _wa_si_no_contesta(p, l)
+    if not permitir or _LLM["llamadas"] >= MAX_LLM_PASADA:
+        return plantilla, False
+    try:
+        import llm
+        if _LLM["ok"] is None:
+            _LLM["ok"] = bool(llm.disponible() and llm.presupuesto_restante() > 10)
+        if not _LLM["ok"]:
+            return plantilla, False
+        _LLM["llamadas"] += 1
+        sistema = SISTEMA_MSG + " | ".join(_reglas_galaxia())
+        dato, motivo = llm.preguntar_json(sistema, json.dumps(_dossier_msg(p, l, h, wl), ensure_ascii=False, default=str),
+                                          max_tokens=600, esquema_pista=ESQUEMA_MSG, proposito="whatsapp")
+    except Exception as e:
+        log("galaxia31_llamadas: mensaje por conversacion fallo (%s)" % e)
+        return plantilla, False
+    texto = str((dato or {}).get("texto") or "").strip()
+    chat_txt = " ".join(str(m.get("texto") or "").lower() for m in ((wl or {}).get("mensajes") or []))
+    if not _valida_msg(texto, chat_txt):
+        log("galaxia31_llamadas: %s sin texto valido del juez (%s); queda la plantilla" % (l["id"], motivo or "no pasa la validacion"))
+        return plantilla, False
+    est[l["id"]] = {"huella": hu, "texto": texto, "ts": datetime.datetime.now().isoformat(timespec="seconds")}
+    try:
+        _guardar_msg(est)
+    except Exception as e:
+        log("galaxia31_llamadas: no pude guardar la cache de mensajes (%s)" % e)
+    return texto, True
+
+
+def _titulo_bloque(p, l):
+    icono = "\U0001F4DE" if p["tipo"] == "llamada" else "\U0001F4AC"
+    verbo = "Llamar a" if p["tipo"] == "llamada" else ("Revisar" if p.get("revision") else "Escribir a")
+    return "%s %s %s %s \u00b7 %s" % (MARCA, icono, verbo, str(l["nombre"]).split(" ")[0].title(), _unidad_corta(l))
+
+
+
 def _wa_si_no_contesta(p, l):
+    if _MSG.get(l.get("id")):
+        return _MSG[l["id"]]
     t = _wa_raw(p, l)
     i = t.find(", ")
     if t and not t.startswith(t[:i] + ", soy") and i > 0 and i + 2 < len(t):
@@ -380,10 +507,10 @@ def _fuentes(l, wa):
     return "Lo que veo: %s%s · Llamadas y emails: solo si me los cuentas. Si ya lo contactaste por otro canal, dímelo antes de llamar." % (w, idea)
 
 
-def _brief(p, l, hist, wa=None):
+def _brief(p, l, hist, wa=None, sin_hist=False):
     wa = wa or {}
     pr = l["precio"]
-    precio = ("{:,.0f}".format(pr).replace(",", ".") + " € + IVA") if isinstance(pr, (int, float)) else ""
+    precio = ("{:,.0f}".format(pr).replace(",", ".") + " €") if isinstance(pr, (int, float)) else ""
     lin = ["%s · %s" % (l["nombre"], l["tel"] or "sin teléfono (solo Idealista)"),
            "Unidad: %s%s%s" % (_unidad_corta(l), (" · " + str(l["tipo"])) if l["tipo"] else "", (" · " + precio) if precio else ""),
            "Estado: %s%s · contactos tuyos: %d" % (l["estado"], (" · lead desde %s" % l["primer"].strftime("%d/%m")) if l["primer"] else "", p["n"]),
@@ -393,7 +520,7 @@ def _brief(p, l, hist, wa=None):
     if wat:
         # el texto va al principio, en su propio bloque, para copiar y pegar sin buscarlo
         lin = [("WhatsApp si no contesta (copia y pega):" if p["tipo"] == "llamada" else "WhatsApp sugerido (copia y pega):"), wat, ""] + lin
-    h = hist[-4:]
+    h = [] if sin_hist else hist[-4:]
     if h:
         lin.append("Historial:")
         for x in h:
@@ -504,6 +631,12 @@ def _tel_wa(t):
     return d if len(d) >= 11 else ""
 
 
+def _loc_tel(l):
+    """Campo Ubicacion del bloque: tel:+<numero>, para llamar con un toque (orden de Benjamin 16/12/2026)."""
+    tel = _tel_wa(l.get("tel"))
+    return "tel:+%s" % tel if tel else ""
+
+
 def _wa_link(l, texto):
     tel = _tel_wa(l.get("tel"))
     if not tel or not texto:
@@ -512,62 +645,102 @@ def _wa_link(l, texto):
 
 
 def _desc_html(desc, l, texto):
-    """Descripcion del bloque. Con telefono y texto: enlace arriba y el resto en HTML. Sin ellos: texto plano."""
-    link = _wa_link(l, texto)
-    if not link:
+    """Descripcion del bloque en texto plano (Calendario de macOS no lee HTML). Con telefono y texto, arriba:
+    1) enlace que abre el chat con el mensaje ya escrito (URL completa, sola en su linea) y 2) enlace corto
+    solo al chat, por si la URL larga se corta. El texto va justo debajo, para copiar y pegar."""
+    tel = _tel_wa(l.get("tel"))
+    if not tel or not texto:
         return desc
-    return '<a href="%s">▶ Abrir en WhatsApp con el texto</a><br><br>%s' % (
-        _html.escape(link, quote=True), _html.escape(desc).replace("\n", "<br>"))
+    return ("\u25b6 WhatsApp con el mensaje ya escrito:\n%s\n\u25b6 Solo el chat (si el de arriba se corta): https://wa.me/%s\n\n%s"
+            % (_wa_link(l, texto), tel, desc))
 
 
 def _repaso(l, h, wa_l, ahora, creado):
-    """Resumen de lo que ha pasado con el lead hasta ahora (Excel + chat de WhatsApp)."""
+    """Lo que ha pasado con el lead: una sola linea de tiempo (Excel + chat de WhatsApp), la mas reciente primero, sin repetidos."""
     lin = ["REPASO (%s)" % ahora.strftime("%d/%m %H:%M"),
            "Estado: %s · próxima acción: %s%s" % (l["estado"], str(l["accion"] or "sin anotar")[:160],
                                                   (" (%s)" % l["proxima"].strftime("%d/%m")) if l.get("proxima") else "")]
-    movs = []
-    for x in h[-5:]:
+    ev = []
+    for x in h:
         f = x["fecha"] if isinstance(x["fecha"], datetime.datetime) else None
-        movs.append((f, "· %s %s %s: %s%s" % (f.strftime("%d/%m %H:%M") if f else "", x.get("canal") or "", x["quien"],
-                                              str(x.get("que") or "")[:140], (" → " + str(x["res"])[:50]) if x.get("res") else "")))
-    lin += [t for _, t in movs]
-    ult = max([f for f, _ in movs if f] or [None], key=lambda f: f or datetime.datetime.min) if movs else None
+        ev.append((f, "%s %s" % (x.get("canal") or "", x["quien"]), str(x.get("que") or "").replace("\n", " / ")[:140],
+                   str(x["res"])[:50] if x.get("res") else ""))
     msgs = (wa_l or {}).get("mensajes") or []
-    if msgs:
-        lin.append("Chat de WhatsApp (últimos %d):" % len(msgs[-6:]))
-        for m in msgs[-6:]:
-            try:
-                f = datetime.datetime.fromisoformat(m["fecha"]).replace(tzinfo=None)
-            except Exception:
-                f = None
-            lin.append("· %s %s: %s" % (f.strftime("%d/%m %H:%M") if f else "", m.get("quien"), str(m.get("texto") or "").replace("\n", " / ")[:170]))
-            if f and (not ult or f > ult):
-                ult = f
-        if msgs[-1].get("quien") == "Lead":
-            lin.append("⚠ El último mensaje del chat es del lead: mira si ya lo contestaste.")
+    for m in msgs:
+        try:
+            f = datetime.datetime.fromisoformat(m["fecha"]).replace(tzinfo=None)
+        except Exception:
+            f = None
+        ev.append((f, "WhatsApp %s" % m.get("quien"), str(m.get("texto") or "").replace("\n", " / ")[:170], ""))
+    vistos, lista = set(), []
+    for f, quien, txt, res in sorted(ev, key=lambda e: e[0] or datetime.datetime.min, reverse=True):
+        limpio = re.sub(r"^(whatsapp enviado|whatsapp|mensaje)\s*:\s*", "", txt.strip(), flags=re.I)
+        clave = (f.strftime("%d/%m") if f else "", re.sub(r"\W+", "", limpio.lower())[:40])
+        if clave in vistos:
+            continue
+        vistos.add(clave)
+        lista.append("· %s %s: %s%s" % (f.strftime("%d/%m %H:%M") if f else "", quien.strip(), txt, (" → " + res) if res else ""))
+    lin.append("Lo último primero:")
+    lin += lista[:8]
+    ult = max([f for f, _, _, _ in ev if f] or [None], key=lambda f: f or datetime.datetime.min) if ev else None
+    if msgs and msgs[-1].get("quien") == "Lead":
+        lin.append("⚠ El último mensaje del chat es del lead: mira si ya lo contestaste.")
     if creado and ult and ult > creado:
         lin.append("⚠ Hay actividad nueva desde que se creó este bloque (%s). Comprueba que el paso sigue valiendo." % creado.strftime("%d/%m %H:%M"))
     return "\n".join(lin)
 
 
+def _html_a_plano(desc):
+    """Descripcion HTML antigua (16/12/2026) a texto plano con enlace corto al chat."""
+    m = re.match(r'\s*<a href="https://wa\.me/(\d+)\?text=[^"]*">[^<]*</a>(?:<br>)*', desc or "")
+    if not m:
+        return None
+    resto = (desc or "")[m.end():]
+    resto = re.sub(r"<br\s*/?>", "\n", resto)
+    resto = _html.unescape(re.sub(r"<[^>]+>", "", resto))
+    return "\u25b6 Abrir el chat de WhatsApp: https://wa.me/%s\n\n%s" % (m.group(1), resto)
+
+
+def _migrar_html(ahora):
+    """Bloques propios de los proximos 21 dias: descripcion HTML a texto plano y Ubicacion = tel:+<numero> (numero sacado del enlace wa.me)."""
+    svc = _servicio()
+    hoy = ahora.date()
+    n = 0
+    for ev in _propios(svc, hoy, hoy + datetime.timedelta(days=21)):
+        desc = ev.get("description") or ""
+        body = {}
+        nuevo = _html_a_plano(desc)
+        if nuevo:
+            body["description"] = nuevo
+            desc = nuevo
+        m = re.search(r"wa\.me/(\d{11,})", desc)
+        if m and (ev.get("location") or "") != "tel:+" + m.group(1):
+            body["location"] = "tel:+" + m.group(1)
+        if body:
+            svc.events().patch(calendarId=CALENDAR, eventId=ev["id"], body=body).execute()
+            n += 1
+    return n
+
+
 def _refrescar_proximos(ahora):
-    """Unos 20-30 min antes de cada bloque propio de lead, reescribe su descripcion con el repaso y el brief al dia.
-    Una vez por bloque (marca privada 'repaso' = su hora de inicio). No cambia ni borra bloques: solo la descripcion."""
+    """Bloques propios de lead de los proximos 2 dias. Se reescribe la descripcion (y el titulo si cambia el tipo de paso):
+    a) unos 20-30 min antes de la hora, una vez (marca privada 'repaso' = su hora de inicio);
+    b) en cuanto cambia la huella del lead (estado, accion, historial o chat), con el mensaje rehecho sobre la conversacion.
+    No borra ni mueve bloques."""
     from zoneinfo import ZoneInfo
     svc = _servicio()
     r = svc.events().list(calendarId=CALENDAR, timeMin=ahora.astimezone().isoformat(),
-                          timeMax=(ahora + datetime.timedelta(minutes=40)).astimezone().isoformat(),
-                          singleEvents=True, maxResults=50).execute()
-    cand = []
+                          timeMax=(ahora + datetime.timedelta(days=2)).astimezone().isoformat(),
+                          singleEvents=True, maxResults=100).execute()
+    propios = []
     for ev in r.get("items", []):
         priv = (ev.get("extendedProperties", {}).get("private", {}) or {})
         ini = ev.get("start", {}).get("dateTime", "")
         if priv.get("cos_llamada") != "1" or not priv.get("lead") or not ini:
             continue
         mins = (datetime.datetime.fromisoformat(ini).replace(tzinfo=None) - ahora).total_seconds() / 60
-        if 3 < mins <= 36 and priv.get("repaso") != ini:
-            cand.append((ev, priv, ini))
-    if not cand:
+        propios.append((mins, ev, priv, ini))
+    if not propios:
         return 0
     ruta = _ruta_excel()
     if not ruta:
@@ -577,29 +750,50 @@ def _refrescar_proximos(ahora):
     por_id = {l["id"]: l for l in leads}
     hoy = ahora.date()
     n = 0
-    for ev, priv, ini in cand:
+    for mins, ev, priv, ini in sorted(propios, key=lambda x: x[0]):
         l = por_id.get(priv["lead"])
         if not l:
+            continue
+        h = hist.get(l["id"], [])
+        wl = wa.get(l["id"])
+        p, mot = _paso(l, h, hoy)
+        hu = _huella_lead(l, h, wl, p)
+        toca_repaso = 3 < mins <= 36 and priv.get("repaso") != ini
+        cambio = priv.get("huella") != hu
+        if not (toca_repaso or cambio):
             continue
         try:
             creado = datetime.datetime.fromisoformat(ev["created"].replace("Z", "+00:00")).astimezone(
                 ZoneInfo("Europe/Madrid")).replace(tzinfo=None)
         except Exception:
             creado = None
-        h = hist.get(l["id"], [])
-        rep = _repaso(l, h, wa.get(l["id"]), ahora, creado)
-        p, mot = _paso(l, h, hoy)
+        rep = _repaso(l, h, wl, ahora, creado)
+        estable = True
         if p:
-            texto = _wa_si_no_contesta(p, l)
-            desc = rep + "\n\n" + _brief(p, l, h, wa)
+            texto, estable = _mensaje(p, l, h, wl, hu)
+            _MSG[l["id"]] = texto
+            try:
+                desc = _brief(p, l, h, wa, sin_hist=True) + "\n\n" + rep
+                if not estable:
+                    desc = "\u26a0 Texto de plantilla: el juez no estaba disponible. L\u00e9elo antes de enviar, puede no encajar con la conversaci\u00f3n.\n" + desc
+            finally:
+                _MSG.pop(l["id"], None)
         else:
             texto = ""
-            desc = ("⚠ El Excel ya no pide este paso (%s). Si es así, puedes borrar el bloque.\n\n" % mot) + rep + \
+            desc = ("\u26a0 El Excel ya no pide este paso (%s). Si es as\u00ed, puedes borrar el bloque.\n\n" % mot) + rep + \
                    "\n\nExcel: %s" % l["id"]
-        priv2 = dict(priv, repaso=ini)
-        svc.events().patch(calendarId=CALENDAR, eventId=ev["id"],
-                           body={"description": _desc_html(desc, l, texto),
-                                 "extendedProperties": {"private": priv2}}).execute()
+        priv2 = dict(priv)
+        if toca_repaso:
+            priv2["repaso"] = ini
+        if estable:
+            priv2["huella"] = hu
+        body = {"description": _desc_html(desc, l, texto), "location": _loc_tel(l), "extendedProperties": {"private": priv2}}
+        if p and p["tipo"] != priv.get("tipo"):
+            body["summary"] = _titulo_bloque(p, l)
+            priv2["tipo"] = p["tipo"]
+        if body["description"] == (ev.get("description") or "") and priv2 == priv and "summary" not in body:
+            continue
+        svc.events().patch(calendarId=CALENDAR, eventId=ev["id"], body=body).execute()
         n += 1
     return n
 
@@ -686,6 +880,12 @@ def run(dry=False):
         if not (HORA_MIN <= nm <= HORA_MAX):
             return {"ok": True, "motivo": "fuera de ventana"}
     if not dry:
+        try:
+            nmig = _migrar_html(ahora)
+            if nmig:
+                log("galaxia31_llamadas: %d bloque(s) pasados de HTML a texto plano" % nmig)
+        except Exception as e:
+            log("galaxia31_llamadas: migracion HTML fallo (%s)" % e)
         try:
             nrep = _refrescar_proximos(ahora)
             if nrep:
@@ -865,10 +1065,25 @@ def run(dry=False):
             continue
         if ev:
             continue
-        body = {"summary": titulo, "description": _desc_html(_brief(p, l, hist.get(p["id"], []), wa), l, _wa_si_no_contesta(p, l)),
+        h_l = hist.get(l["id"], [])
+        hu = _huella_lead(l, h_l, wa.get(l["id"]), p)
+        texto_m, estable_m = _mensaje(p, l, h_l, wa.get(l["id"]), hu)
+        _MSG[l["id"]] = texto_m
+        try:
+            brief_m = _brief(p, l, hist.get(p["id"], []), wa)
+            if not estable_m:
+                brief_m = "\u26a0 Texto de plantilla: el juez no estaba disponible. L\u00e9elo antes de enviar, puede no encajar con la conversaci\u00f3n.\n" + brief_m
+            desc_m = _desc_html(brief_m, l, _wa_si_no_contesta(p, l))
+        finally:
+            _MSG.pop(l["id"], None)
+        priv_m = {"cos_llamada": "1", "lead": p["id"], "tipo": p["tipo"]}
+        if estable_m:
+            priv_m["huella"] = hu
+        body = {"summary": titulo, "description": desc_m,
+                "location": _loc_tel(l),
                 "start": {"dateTime": "%sT%s:00" % (dia.isoformat(), _hhmm(a)), "timeZone": "Europe/Madrid"},
                 "end": {"dateTime": "%sT%s:00" % (dia.isoformat(), _hhmm(b)), "timeZone": "Europe/Madrid"},
-                "extendedProperties": {"private": {"cos_llamada": "1", "lead": p["id"], "tipo": p["tipo"]}}}
+                "extendedProperties": {"private": priv_m}}
         svc.events().insert(calendarId=CALENDAR, body=body).execute()
         creados += 1
     res = dict(ok=True, manuales=sorted(manuales), planificados=len(plan), creados=creados, borrados=borrados, sin_sitio=sin_sitio,

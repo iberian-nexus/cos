@@ -301,6 +301,7 @@ def run():
         ("galaxia_whatsapp", lambda: __import__("galaxia_whatsapp").run()),  # 05/11/2026: chats de los leads del Excel de Galaxia (por telefono, o por nombre marcado) -> WS_WhyMalaga/galaxia_whatsapp.json, un solo fichero sobrescrito; solo lo lee el chat de Galaxia
         ("galaxia_agencias_whatsapp", lambda: __import__("galaxia_agencias_whatsapp").run()),  # 13/11/2026: chats de WhatsApp con las agencias de Galaxia 31 (telefonos de las hojas de Agencias) -> WS_WhyMalaga/galaxia_agencias_whatsapp.json; solo lectura
         ("galaxia31_whatsapp_sync", lambda: __import__("galaxia31_whatsapp_sync").run()),  # 05/11/2026: mensajes nuevos de galaxia_whatsapp.json -> filas nuevas en Historial del Excel (solo anade; base 05/11)
+        ("embudos", lambda: __import__("embudo").run()),  # 16/12/2026 (Benjamin): embudo por propiedad WM en dos fases (propietario y venta), configuracion en 2_Ajustes/embudos.json. Motor aparte de Galaxia 31. Con modo "seco" no escribe ni en el Excel ni en el calendario: deja el plan en WS_WhyMalaga/embudos_estado.json
         ("deliver", lambda: __import__("deliver_queue").run()),
         # 02/12/2026 (D8): retiradas las etapas entrada (Entrada_CoS.xlsx), bandeja y revisar_md (REVISAR_ClickUp.md). Scripts en 9_Archivo/scripts__archiv/*_RETIRADO_20261202.py
         ("deltas", lambda: _deltas()),  # 02/12/2026: compact_deltas hasta el relevo; con la base de ~/cos en modo registro, el nucleo (aplica deltas en la base y exporta master_todo.json)

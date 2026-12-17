@@ -186,8 +186,19 @@ def _huella_de_base(base, tid, hist):
     """Huella que tenia tid en la foto 'base' (acepta base con o sin segundos)."""
     if not base:
         return None
-    for g in sorted((k for k in hist if not k.startswith("_")), reverse=True):
+    fotos = sorted((k for k in hist if not k.startswith("_")), reverse=True)
+    for g in fotos:
         if g == base or g.startswith(base) or g[:16] == str(base)[:16]:
+            return (hist.get(g) or {}).get(tid)
+    # 16/12/2026 (Benjamin): una base que no es la hora de ninguna foto (el chat del 15/12
+    # puso 21:23:57; las fotos eran 20:52 y 21:55) se rechazaba como CONFLICTO aunque la
+    # tarea no habia cambiado. Ahora vale la ultima foto ANTERIOR a esa base: si la tarea
+    # cambio despues, la huella no coincide y sigue el control por campo de siempre.
+    b = str(base)
+    if len(b) == 16:
+        b += ":59"
+    for g in fotos:
+        if g <= b:
             return (hist.get(g) or {}).get(tid)
     return None
 
@@ -267,6 +278,18 @@ def ingerir():
                 _apartar(ruta, PROCESADOS); whatsapps.append(fn)
             except Exception as e:
                 _apartar(ruta, RECHAZ, "WhatsApp dictado no valido: %s" % e); rechazados.append(fn)
+            continue
+        # 16/12/2026 (Benjamin): orden del embudo de propiedades (skill /nueva-promocion) -> embudo.aplicar_orden.
+        # Excel ocupado: el fichero se queda en la bandeja y se reintenta en la pasada siguiente.
+        if str(entrada.get("tipo") or "").lower() == "embudo":
+            try:
+                import embudo as _em
+                _em.aplicar_orden(entrada)
+                _apartar(ruta, PROCESADOS); whatsapps.append(fn)
+            except Exception as e:
+                if type(e).__name__ == "Pospuesto":
+                    continue
+                _apartar(ruta, RECHAZ, "orden de embudo no valida: %s" % e); rechazados.append(fn)
             continue
         tasks = sd._master()
         huellas = dict(entrada.get("huellas") or {})

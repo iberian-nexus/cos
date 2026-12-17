@@ -148,6 +148,7 @@ Las lecciones nuevas las escriben el Médico (PASO 7b) y el Auditor al final de 
 
 **WM**
 - Reglas de Galaxia 31 para los leads. Las propuestas de respuesta salen en el Tablero, pestaña WhatsApp, y nunca se envían solas.
+- **Un solo sitio para el estado de propiedades y leads (16/12/2026, Benjamin).** El estado de una propiedad, de su propietario o de un lead se apunta en el Excel del embudo de esa propiedad (`2_Ajustes/embudos.json`) y, cuando llegue, en el CRM. Memoria y notas de tareas son contexto, no actualización. Se apunta en la misma sesión con el skill `/nueva-promocion` (con Mac, `embudo.py --orden`; sin Mac, `{"tipo":"embudo",…}` en `todo_deltas/remotos/`). Galaxia 31 sigue con su Excel.
 - Siempre que un chat o un texto nombre a un lead de Galaxia 31 (listas, tablas, resúmenes, borradores), el teléfono va justo detrás del nombre: «Susana (620 27 32 46)». Benjamin no tiene a los leads en su móvil y los necesita para llamar o comprobar. Sin excepción, también en las respuestas cortas (decidido el 14/12/2026).
 
 **NEX**
@@ -167,3 +168,4 @@ Las instrucciones del proyecto pasan a español a partir de la v20 (decisión 6 
 - v1.3 · 13/12/2026 · Reparto de lecciones y archivo de `lessons.md` (parte 2.12). Puntero a la guía de entregables en la parte 2.6. Copia de la v1.2 en `9_Archivo/2026-12/20261213_COS_Reglamento_v1_2_antes_lecciones.md`.
 - v1.3.1 · 15/12/2026 · Regla de versiones de entregables en 2.6: la anterior va a `archiv` en la misma acción, con cualquier sufijo. Copia previa en `9_Archivo/2026-12/20261215_COS_Reglamento_antes_versiones.md`. El punto 9 de la base, previsto para el 17/12, será v1.4.
 - v1.3.2 · 15/12/2026 · Si no existe carpeta de archivo, se crea `archiv` sin preguntar (excepción a S6 solo para esto). Copia previa en `9_Archivo/2026-12/20261215_COS_Reglamento_antes_archiv.md`.
+- v1.3.3 · 16/12/2026 · Regla de un solo sitio para el estado de propiedades y leads de WM (parte 4, WM). Copia previa en `9_Archivo/2026-12/20261216_COS_Reglamento_ANTES_embudo.md`.

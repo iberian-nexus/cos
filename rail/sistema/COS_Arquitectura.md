@@ -229,6 +229,7 @@ Se leen libremente. No se editan a mano: la pasada los reescribe y un chat no to
 | `OBSOLETAS_CANDIDATAS.json` | `obsoletas.py` |
 | `limitaciones.jsonl` | `limitaciones_merge.py` |
 | `latidos.json` | `latidos.py` |
+| `WS_WhyMalaga/embudos_estado.json`, `WS_WhyMalaga/embudos_whatsapp.json` | `embudo.py` |
 | `pipeline_status.json` | `run_pipeline.py` |
 | `3_Sistema/REPARAR.md`, `diagnostico_estado.json` | `diagnostico.py` |
 | `scans/*_veredictos.json`, `hoy_scan.json` | el Scan (solo crea) |
@@ -325,6 +326,7 @@ Todo `.py` del primer nivel de `scripts/` tiene que estar nombrado aquí o la et
 | `galaxia_whatsapp` | `galaxia_whatsapp.py` | Chats con los leads del Excel → `WS_WhyMalaga/galaxia_whatsapp.json` |
 | `galaxia_agencias_whatsapp` | `galaxia_agencias_whatsapp.py` | Chats con las agencias de Galaxia 31. Solo lectura |
 | `galaxia31_whatsapp_sync` | `galaxia31_whatsapp_sync.py` | Mensajes nuevos → hoja Historial del Excel, solo añade |
+| `embudos` | `embudo.py` | Embudo por propiedad WM en dos fases (propietario y venta), uno por entrada de `2_Ajustes/embudos.json`. Excel por propiedad en su carpeta del listing (solo añade filas), chats por teléfono, captura de avisos de Idealista y web, bloques `⏳ 🏡` en IBN con marca `cos_embudo` (Galaxia no los ve). Modo `seco`: solo plan en `WS_WhyMalaga/embudos_estado.json` |
 | `deliver` | `deliver_queue.py` | Cola de entrega (canal 5). Usa `destino_router.py` y `s4_redaccion.py` |
 | `deltas` | (`~/cos`, `cos/nucleo.py`); reserva: `compact_deltas.py` | Aplica deltas y exporta `master_todo.json`. `compact_deltas.py` solo actúa si la base no está en modo registro; usa `scoring.py` |
 | `remotos` | `remotos.py` (`ingerir`) | Canal 2 |
@@ -465,3 +467,4 @@ Quien añade o cambia un canal, un job, un script o una tarea programada cambia 
 - 12/12/2026 · Lecciones (decisión de Benjamin, por escrito en el chat): cuando se reparta y archive `lessons.md`, el Médico y el Auditor escriben sus lecciones nuevas al final de la sección 10 de este documento, marcadas como pendientes de revisión. Hasta ese día siguen en `lessons.md`.
 - 13/12/2026 · Lecciones repartidas y `lessons.md` archivado en `9_Archivo/2026-12/20261213_COS_lessons_archivado.md`. Sección 10: trampas 15 a 18 (desde L8, L21, L57 y L65) y subapartado de lecciones pendientes de revisión, con L91 y L92. El Médico (PASO 7b) y el Auditor escriben ahí. Reparto completo: Registro, sección 9. Versión anterior: `9_Archivo/2026-12/20261213_COS_Arquitectura_antes_lecciones.md`.
 - 15/12/2026 · Borradores a todos (Benjamin, chat). `borrador_mime.responder_a_todos` lo usan el job `draft` (`deep_dive.py`) y el triaje (`mail_triage.py`); el triaje ya no pone «Va solo a X». El job `draft` contesta al último mensaje que no es borrador (antes el In-Reply-To podía apuntar a un borrador). Detalle: Registro, 9.8.
+- 16/12/2026 · Etapa `embudos` (`embudo.py`) tras `galaxia31_whatsapp_sync`: embudo por propiedad en dos fases, sin tocar Galaxia 31. Empieza en modo seco. Configuración `2_Ajustes/embudos.json`. Detalle y vuelta atrás: Registro, entrada del 16/12 «Motor de embudos por propiedad». Versión anterior: `9_Archivo/2026-12/20261216_COS_Arquitectura_ANTES_embudo.md`.
