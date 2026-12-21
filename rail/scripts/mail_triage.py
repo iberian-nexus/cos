@@ -56,6 +56,7 @@ from config import load_config, AICOS_ROOT, log, jornada, almuerzo
 from gmail_cuota import ejecutar   # 27/11/2026: reintento ante cuota por minuto
 import llm
 import borrador_mime
+import estilo_correo   # 21/12/2026: estilo de Benjamin y aviso suave
 from puente_util import (Cerrojo, PuenteError, leer_json_estricto, leer_estado,
                          escribir_json)
 
@@ -102,6 +103,7 @@ MIN_HUECO    = 30         # minutos: una ventana mas corta no se ofrece nunca
 # APRENDIZAJE (24/09/2026, peticion de Benjamin): el CoS aprende de lo que
 # Benjamin ENVIA. Escritor unico: esta etapa. Una linea por hecho/regla.
 APRENDIZAJE  = os.path.join(GLOBAL, "correo_aprendizaje.jsonl")
+AJ_ESTILO = {}            # 2_Ajustes/estilo_correo.json, se lee una vez por cuenta
 MAX_APRENDER = 6          # hilos comparados por pasada (una llamada al modelo cada uno)
 DIAS_APRENDER = 14        # un borrador sin envio en este plazo se da por descartado
 
@@ -626,8 +628,13 @@ def _texto_enviado(msg):
 
 def _ejemplos_enviados(svc, interlocutor, cache):
     """Hasta 3 correos que Benjamin envio: primero a este interlocutor, y si no
-    llegan, los mas recientes de la cuenta (misma cuenta = mismo ws, S4)."""
+    llegan, los mas recientes de la cuenta (misma cuenta = mismo ws, S4).
+    21/12/2026: fuera los enviados en hilos con borrador del CoS. Casi siempre eran
+    el texto del CoS y el juez acababa imitandose a si mismo."""
     fuera, vistos = [], set()
+    if "hilos_cos" not in cache:
+        cache["hilos_cos"] = estilo_correo.hilos_con_borrador_cos()
+    hilos_cos = cache["hilos_cos"]
 
     def _traer(q, n):
         try:
@@ -636,7 +643,7 @@ def _ejemplos_enviados(svc, interlocutor, cache):
             log("mail_triage: no pude buscar enviados (%s)" % e)
             return
         for r in rs.get("messages", []) or []:
-            if len(fuera) >= 3 or r["id"] in vistos:
+            if len(fuera) >= 3 or r["id"] in vistos or r.get("threadId") in hilos_cos:
                 continue
             try:
                 mm = ejecutar(svc.users().messages().get(userId="me", id=r["id"], format="full"), "mail_triage")
@@ -851,23 +858,30 @@ Reglas innegociables:
   pongas en el correo la hora de Madrid sin decir que es de Madrid. Si la zona
   sale de un "desfase ... (estimado)", anadelo a "faltan" como [REVISAR: zona
   horaria de <nombre>] para que Benjamin la confirme.
-- "como_escribe_benjamin" trae correos que Benjamin ENVIO y reglas sacadas de
-  sus correcciones a borradores anteriores. Imita ese tono, longitud, saludo y
-  cierre. Las reglas mandan sobre tu estilo por defecto.
+- "como_escribe_benjamin" trae su guia de estilo, sus tendencias y correos que
+  escribio el a mano. Imita su tono, su largo, su saludo y su despedida. Las
+  tendencias son orientacion y no prohibiciones: si una formula que el no suele
+  usar encaja en este correo, vale.
 - "hechos_aprendidos" son hechos y decisiones que Benjamin puso en correos que
   ya envio. Usalos (rellenan huecos que antes eran [FALTA]) y citalos en
   fuentes como "correo enviado <fecha>". Si contradicen el hilo actual, manda
   lo mas reciente y marcalo con [REVISAR: ...].
 - Un acuse de recibo vacio ("lo miro y te digo") no es una respuesta: si no
   puedes contestar al fondo, redacta la respuesta de fondo con [FALTA: ...].
-- Escribe como Benjamin: frases cortas, directo, sin relleno, sin "espero que
-  este correo te encuentre bien". Cierra con su nombre de pila. Responde en el
-  idioma del correo entrante.
-- Prohibido siempre (regla de Benjamin): "con calma" y sus equivalentes ("in Ruhe",
-  "take your time", "lo vemos tranquilamente"); guiones o rayas en medio de
-  frase como inciso (usa comas, puntos o parentesis); "no es X, sino Y";
-  enumeraciones de tres; frases simetricas; transformative, seamless,
-  leverage, unlock.
+- Escribe como Benjamin con el movil entre dos reuniones: al grano, frases
+  normales unidas con "y", "ya que", "ademas", parrafos de largo distinto. Correo
+  normal de tres a seis lineas; una confirmacion, una o dos frases. Sin "espero que
+  este correo te encuentre bien". Responde en el idioma del correo entrante.
+- Lo que mas delata un borrador automatico (evitalo como habito, sin obsesionarte
+  con una frase suelta): abrir devolviendo lo recibido con otra palabra ("Gracias
+  por el detalle", "Thanks for the rundown") cuando no hay nada concreto que
+  agradecer; dos puntos que anuncian una explicacion ("El compromiso es corto:
+  cuatro meses"); frases sueltas de estilo post ("Y otra.", "Gruesa vale.");
+  explicar por que dices algo ("te cuento por que", "to be clear", "por cierto");
+  "Hola, Nombre:" en vez de "Hola Nombre,".
+- Reglas fijas de Benjamin, estas si siempre: nada de "con calma" ni equivalentes
+  ("in Ruhe", "take your time"); nada de rayas en medio de frase (usa comas,
+  puntos o parentesis); nada de "no es X, sino Y"; nada de cierres de poster.
 """
 
 ESQUEMA = """{
@@ -924,6 +938,11 @@ def _crear_borrador(svc, thread_id, para, asunto, cuerpo, fuentes, in_reply_to, 
     # 15/12/2026 (Benjamin): responder a todos. Sustituye al aviso «Va solo a X».
     para_l, cc_l = borrador_mime.responder_a_todos(
         _CAB_ENTRANTE.get(thread_id) or [], borrador_mime.mis_direcciones(svc), to=[para] if para else [])
+    # 21/12/2026: aviso de estilo SOLO si se acumulan varias senales (estilo_correo.revisar).
+    # Nunca bloquea ni cambia el texto: Benjamin decide.
+    _p, _h, aviso_estilo = estilo_correo.revisar(cuerpo, AJ_ESTILO or None)
+    if aviso_estilo:
+        cabeza += "\n" + aviso_estilo
     rel = _relativas(cuerpo)
     if rel:
         cabeza += "\nEscrito el %s. Si lo envías otro día, revisa: %s" % (
@@ -1023,6 +1042,8 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
         log("mail_triage aprender %s ERROR: %s" % (ws, e))
     aprendido = _leer_aprendizaje()
     cache_enviados = {}
+    global AJ_ESTILO
+    AJ_ESTILO = estilo_correo.cargar()
 
     for m in candidatos:
         if hechos >= MAX_POR_PASE or (JUEZ == "api" and llm.presupuesto_restante() <= 5):
@@ -1063,10 +1084,12 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
             dossier["zona_horaria_contacto"] = zona
             dossier["disponibilidad"] = _disponibilidad(zona)
         estilo, hechos_ap = _aprendizaje_para(aprendido, ws, _correo_de(m.get("from", "")), terminos)
-        dossier["como_escribe_benjamin"] = {
-            "reglas_aprendidas": estilo,
-            "correos_que_envio": _ejemplos_enviados(svc, _correo_de(m.get("from", "")), cache_enviados),
-        }
+        # 21/12/2026: guia fija y ejemplos escritos a mano (2_Ajustes/estilo_correo.json) en
+        # vez de las 12 reglas aprendidas mas recientes, que se contradecian entre si. El
+        # aprendizaje sigue guardandose; de el solo entran los hechos.
+        dossier["como_escribe_benjamin"] = dict(
+            estilo_correo.para_dossier(aj=AJ_ESTILO),
+            correos_que_envio=_ejemplos_enviados(svc, _correo_de(m.get("from", "")), cache_enviados))
         dossier["hechos_aprendidos"] = hechos_ap
         if JUEZ == "scan":
             if veredicto is None:

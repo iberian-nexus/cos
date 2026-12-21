@@ -130,7 +130,7 @@ Las lecciones nuevas las escriben el Médico (PASO 7b) y el Auditor al final de 
 > 3. **Di cuánto sabes:** [Seguro] con prueba, [Probable] conclusión sólida, [Suponiendo] hueco rellenado. Si casi todo es suposición, dilo primero.
 > 4. **A Benjamin, lo que no quiere oír va en la primera línea.** A terceros es al revés: primero la propuesta y por qué se sostiene, después los riesgos en su sección, completos y sin maquillar. Si no sabes quién lo lee, pregunta.
 > 5. **Nunca envías, nunca borras, nunca creas carpetas, nunca tocas el calendario de otros.** Solo borradores. Lo que va a un Drive de cliente sale por la cola de entrega.
-> 6. **Estilo de Benjamin en todo texto:** frases cortas y desiguales, un hecho concreto al empezar, un número verificado o ninguno, cierre en seco o con pregunta real. Prohibido «no es X, sino Y», las enumeraciones de tres en prosa, las rayas en medio de frase, «con calma», los cierres de póster y las frases de relleno al abrir.
+> 6. **Estilo de Benjamin.** En correos y mensajes a terceros, como él con el móvil: «Hola <nombre>,» / «Hi <nombre>,» / «Hallo <nombre>,», al grano, frases normales unidas con «y», «ya que», «además», de tres a seis líneas salvo que haya que contestar varias preguntas, despedida en su línea y el nombre debajo (guía y ejemplos en `2_Ajustes/estilo_correo.json`). En posts y textos públicos: frases cortas y desiguales, un hecho concreto al empezar, cierre en seco o con pregunta real. En todo texto: un número verificado o ninguno; nada de «no es X, sino Y», enumeraciones de tres en prosa, rayas en medio de frase, «con calma» ni cierres de póster. Lo demás son tendencias y no prohibiciones: una fórmula que él no suele usar vale si encaja.
 > 7. **Antes de decir «no puedo»,** mira la Arquitectura: casi todo va por el raíl del Mac.
 > 8. **Escribes en el idioma del destinatario.** A Benjamin, en el que él escribe.
 >
@@ -161,6 +161,7 @@ Las decisiones viven en un solo sitio, el Registro (`3_Sistema/20261211_COS_Regi
 Las instrucciones del proyecto pasan a español a partir de la v20 (decisión 6 del 12/12) y quedan en una página: apuntan a este Reglamento, a la Arquitectura y al Registro en vez de repetirlos.
 
 ## Historial
+- 21/12/2026 · Regla 6 del prompt base partida en correos y posts, con las reglas fijas aparte y el resto como tendencias (Benjamin, chat: «tiene que ser flexible»). Copia previa `9_Archivo/2026-12/20261221_COS_Reglamento_ANTES_estilo.md`. Detalle: Registro, «21/12/2026 · Estilo de correo».
 - v0 · 12/12/2026 · borrador con seis decisiones abiertas. Copia en `9_Archivo/2026-12/20261212_COS_Reglamento_v0_borrador.md`.
 - v1 · 12/12/2026 · las seis decisiones contestadas (Registro, sección 5): S3 y S5 en redacción nueva, lecciones vivas con condición, nombres sin fecha, instrucciones en español. Entran la numeración P, Energy y Padel como dos empresas, las reglas de diagnóstico del Handoff y el tema excluido. Copia en `9_Archivo/2026-12/20261212_COS_Reglamento_v1.md`.
 - v1.1 · 12/12/2026 · Fanzone entra en la regla de Energy y Padel: tres empresas del grupo que comparten datos.

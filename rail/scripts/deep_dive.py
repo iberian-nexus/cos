@@ -330,6 +330,14 @@ def _draft(svc, job):
                           f, ensure_ascii=False, indent=1)
         except Exception as e:
             log("draft: no pude enlazar el hilo %s a %s (%s)" % (hilo, job.get("task_id"), e))
+    # 21/12/2026: aviso de estilo en el resultado del job (no en el borrador). Solo si se
+    # acumulan varias senales; nunca bloquea.
+    try:
+        import estilo_correo
+        _av = estilo_correo.revisar(job.get("body") or "")[2]
+        nota_rem = nota_rem + (" · " + _av if _av else "")
+    except Exception as _x:
+        log("draft: revision de estilo fallida (%s)" % _x)
     return ("draft OK" + nota_rem + (" (hilo, in-reply-to)" if irt else "") + nota_todos
             + (" adjuntos=%d" % len(adjuntos) if adjuntos else "")
             + (" FALTAN=%d" % len(faltas) if faltas else "")

@@ -1021,11 +1021,18 @@ def run(dry=False):
                 sl = _colocar(ext, "llamada", p["minstart"])
                 if not sl:
                     # desalojar el reintento ya planificado ese dia con menor prioridad
-                    cand = [x for x in plan if x[0] == dia and x[3]["tipo"] == "llamada" and x[3]["prio"] >= 2
-                            and not x[3].get("nuevo") and x[3]["minstart"] <= x[1]]
+                    # 21/12/2026: un lead nuevo (Nacho) quedo para dos dias despues porque solo se desalojaban llamadas
+                    # de prio >= 2 y el hueco lo tenian dos mensajes y dos respuestas de lead. Ahora se desaloja cualquier
+                    # paso con prio >= 1 (mensaje o llamada, nunca una respuesta del lead ni otro lead nuevo) cuyo hueco
+                    # alcance para la llamada sin pisar el siguiente bloque. El desalojado vuelve a planificarse otro dia.
+                    def _cabe(x):
+                        sig = [y[1] for y in plan if y[0] == dia and y[1] > x[1]]
+                        return x[1] + DUR["llamada"] <= (min(sig) if sig else 24 * 60) and x[3]["minstart"] <= x[1]
+                    cand = [x for x in plan if x[0] == dia and x[3]["prio"] >= 1
+                            and not x[3].get("nuevo") and _cabe(x)]
                     if not cand:
                         continue
-                    x = max(cand, key=lambda y: (y[3]["prio"], y[3]["due"]))
+                    x = max(cand, key=lambda y: (y[3]["prio"], y[3]["tipo"] == "mensaje", y[3]["due"]))
                     plan.remove(x)
                     usados.discard(x[3]["id"])
                     if x[4]:
