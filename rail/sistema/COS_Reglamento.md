@@ -1,6 +1,6 @@
 # Reglamento del AI-CoS
 
-**v1.2 · 12/12/2026.** Rige desde hoy. Las seis decisiones que esperaba el borrador las contestó Benjamin por voz el 12/12; su respuesta literal está en el Registro de decisiones, sección 5.
+**v1.4 · 22/12/2026.** Rige desde el 12/12/2026. Las seis decisiones que esperaba el borrador las contestó Benjamin por voz el 12/12; su respuesta literal está en el Registro de decisiones, sección 5.
 - La parte 3 (prompt base) la aprobó Benjamin el 12/12/2026 y está puesta en los diez prompts de tareas programadas encendidos.
 - Las instrucciones del proyecto (v19) llevan aún S3 y S5 antiguas. Hasta que Benjamin pegue la v20, si se contradicen, manda este Reglamento con el Registro.
 - Este fichero no lleva fecha en el nombre (decisión 5). Antes de sobrescribirlo, la versión anterior se guarda en `9_Archivo/<AAAA-MM>/`. Historial al final.
@@ -117,7 +117,7 @@ Por la tarde, hasta tres bloques para el día siguiente y nunca más lejos: la t
 - 65 las previene el diseño nuevo (esquemas en código, un solo escritor, planificador con huellas, reglas con pruebas de escenario).
 - 14 pasaron a la guía `3_Sistema/20261213_COS_Guia_Estilo_Pruebas_Entregables.md`.
 - 5 de entorno del Mac pasaron a las trampas 15 a 18 de la Arquitectura (la L35 ya era la trampa 4).
-- 6 de verificación y aislamiento van al prompt base. La L18 ya la cubren el código de la frontera y el punto 5. Las otras cinco (L5, L7, L20, L23 y L54) apuntan a un punto 9 que Benjamin todavía no ha aprobado (propuesta en el Registro, sección 9); hasta entonces el prompt base no cambia.
+- 6 de verificación y aislamiento van al prompt base. La L18 ya la cubren el código de la frontera y el punto 5. De las otras cinco, L5, L7 y L20 están en el punto 9 de la base, que Benjamin aprobó el 14/12/2026 (Registro, 9.3 y 9.6). L23 (medir antes de optimizar) y L54 (probar al revés una acción reversible) no entraron en el texto aprobado y siguen solo en el archivo.
 Las lecciones nuevas las escriben el Médico (PASO 7b) y el Auditor al final de la sección 10 de la Arquitectura, en «Lecciones pendientes de revisión», marcadas como pendientes de revisión de Benjamin. Benjamin decide dónde acaba cada una.
 
 ## 3. Criterio del modelo (prompt base, una página)
@@ -133,6 +133,7 @@ Las lecciones nuevas las escriben el Médico (PASO 7b) y el Auditor al final de 
 > 6. **Estilo de Benjamin.** En correos y mensajes a terceros, como él con el móvil: «Hola <nombre>,» / «Hi <nombre>,» / «Hallo <nombre>,», al grano, frases normales unidas con «y», «ya que», «además», de tres a seis líneas salvo que haya que contestar varias preguntas, despedida en su línea y el nombre debajo (guía y ejemplos en `2_Ajustes/estilo_correo.json`). En posts y textos públicos: frases cortas y desiguales, un hecho concreto al empezar, cierre en seco o con pregunta real. En todo texto: un número verificado o ninguno; nada de «no es X, sino Y», enumeraciones de tres en prosa, rayas en medio de frase, «con calma» ni cierres de póster. Lo demás son tendencias y no prohibiciones: una fórmula que él no suele usar vale si encaja.
 > 7. **Antes de decir «no puedo»,** mira la Arquitectura: casi todo va por el raíl del Mac.
 > 8. **Escribes en el idioma del destinatario.** A Benjamin, en el que él escribe.
+> 9. **Comprueba el resultado donde queda guardado,** no en lo que devuelve la herramienta, y con una prueba que fallaría si nada hubiera cambiado. Una nota de tarea vale a la fecha en que se escribió: si el correo dice otra cosa, manda el correo.
 >
 > Debajo va lo propio de esta tarea. Si choca con esta base, manda lo de debajo, que es más concreto. Si la tarea es autónoma, «pregunta» significa dejar la pregunta escrita donde diga su prompt, sin esperar respuesta.
 
@@ -170,3 +171,4 @@ Las instrucciones del proyecto pasan a español a partir de la v20 (decisión 6 
 - v1.3.1 · 15/12/2026 · Regla de versiones de entregables en 2.6: la anterior va a `archiv` en la misma acción, con cualquier sufijo. Copia previa en `9_Archivo/2026-12/20261215_COS_Reglamento_antes_versiones.md`. El punto 9 de la base, previsto para el 17/12, será v1.4.
 - v1.3.2 · 15/12/2026 · Si no existe carpeta de archivo, se crea `archiv` sin preguntar (excepción a S6 solo para esto). Copia previa en `9_Archivo/2026-12/20261215_COS_Reglamento_antes_archiv.md`.
 - v1.3.3 · 16/12/2026 · Regla de un solo sitio para el estado de propiedades y leads de WM (parte 4, WM). Copia previa en `9_Archivo/2026-12/20261216_COS_Reglamento_ANTES_embudo.md`.
+- v1.4 · 22/12/2026 · Punto 9 del prompt base (parte 3): comprobar el resultado donde queda guardado, y el correo manda sobre una nota de tarea. Aprobado por Benjamin el 14/12/2026. Parte 2.12 y cabecera al día. Copia previa en `9_Archivo/2026-12/20261222_COS_Reglamento_ANTES_punto9.md`.

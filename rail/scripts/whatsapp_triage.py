@@ -544,6 +544,7 @@ REGLAS_GALAXIA = [
     "Si Benjamin ya ha escrito o hablado con el lead, no volver a presentarse ('soy Benjamin, de Why Malaga').",
     "La B-2 esta reservada: si la pide, reconducir a otras viviendas.",
     "Precios siempre sin IVA y nunca escribir '+ IVA'. No poner el telefono de Benjamin en el texto.",
+    "Nunca sonar a ultimatum: no escribir 'una ultima vez', 'ultimo mensaje' ni 'no te escribo mas'. Retomar con una pregunta ligera y dejar la puerta abierta.",
 ]
 
 

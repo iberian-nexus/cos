@@ -288,7 +288,7 @@ def _guion0(p, l):
     if mot.startswith("respuesta"):
         return "El lead ha escrito después de tu último toque. Contesta hoy."
     if p["tipo"] == "mensaje" and n == 4:
-        return "Último mensaje: ¿sigue interesado? Si no, cierras su solicitud. Después no se programa más."
+        return "Cierre suave: pregunta ligera si sigue interesado y deja la puerta abierta. Sin tono de último aviso. Después no se programa más."
     if n == 0:
         return "Presentación: soy Benjamin, de Why Malaga. Promoción de 6 viviendas nuevas, precio de coste, licencia concedida, algunas reservadas. Objetivo: cita en la oficina. Si no contesta, WhatsApp con tu teléfono y 'llámame cuando puedas'."
     return "Reintento %d. Si no contesta, WhatsApp breve con tu teléfono y escasez (algunas reservadas). No menciones 'cooperativa' hasta que quiera cita. Reserva de 5.500 €, que cuenta dentro del 30 %% al inicio de obra. 70 %% a la entrega, a finales de 2028. Los 5.000 € de la cooperativa no se mencionan hasta que quiera cita." % n
@@ -303,7 +303,7 @@ TEL_BENJAMIN = "660 588 816"
 # la "huella" del lead. Si el juez no esta disponible o el texto no pasa la validacion, queda la plantilla de siempre.
 import hashlib
 MSG_ESTADO = os.path.join(AICOS_ROOT, "00_Global", "galaxia_mensajes_estado.json")   # lo escribe SOLO este script
-VERSION_MSG = "1"
+VERSION_MSG = "2"
 MAX_LLM_PASADA = 4
 _MSG = {}          # lead -> texto que _wa_si_no_contesta debe devolver mientras se monta una descripcion
 _LLM = {"ok": None, "llamadas": 0}
@@ -316,6 +316,8 @@ SISTEMA_MSG = (
     "llamada, el texto es el WhatsApp que se manda si no contesta (breve; pide cuando llamar o ofrece una hora). Si el paso "
     "es un mensaje, es el seguimiento. Espanol de Espana, tuteo, de una a tres frases cortas, cercano, empieza por 'Hola <nombre>,'. "
     "Sin guiones en medio de frase, sin 'con calma', sin enumeraciones de tres, sin 'no es X, sino Y', sin cierres de cartel. "
+    "Nunca suena a ultimatum: jamas escribas 'una ultima vez', 'ultimo mensaje', 'no te escribo mas' ni nada parecido, tampoco en el cuarto o quinto toque; "
+    "se retoma con una pregunta ligera y se deja la puerta abierta. "
     "No inventes datos, fechas ni condiciones que no esten en lo que recibes. Condiciones ofrecidas de palabra y no confirmadas "
     "por escrito (como 20 % + 10 % o 20 % + 80 %) solo se mencionan si ya aparecen en un mensaje que Benjamin envio. "
     "Reglas fijas de Benjamin: ")
@@ -360,6 +362,8 @@ def _valida_msg(t, chat_txt):
         return False
     bajo = t.lower()
     if "\u2014" in t or "\u2013" in t or "+ iva" in bajo or "con calma" in bajo or "660 588 816" in t or "660588816" in t:
+        return False
+    if re.search(r"(ultima vez|\u00faltima vez|ultimo mensaje|\u00faltimo mensaje|ultima oportunidad|\u00faltima oportunidad|no te escribo m|no volver\u00e9 a escribir|no te escribir\u00e9|ultim\u00e1tum|ultimatum)", bajo):
         return False
     if "cooperativa" in bajo and "cooperativa" not in chat_txt:
         return False
@@ -446,7 +450,7 @@ def _wa_raw(p, l):
     pres = ", soy Benjamin, de Why Malaga." if p["n"] == 0 and not mot.startswith("post visita") else ","
     if p.get("revision"):
         cosa = "el trastero de 35 m² de Puerto de la Torre" if _es_tra(l) else "Puerto de la Torre"
-        return "%s%s ¿Sigues interesado en %s? Si ya no, dímelo y cierro tu solicitud." % (hola, pres, cosa)
+        return "%s%s ¿Sigues interesado en %s? Si ya no te encaja, dímelo sin problema." % (hola, pres, cosa)
     if _es_tra(l) and not mot.startswith(("confirmar", "post", "respuesta")):
         if p["tipo"] == "llamada" and (p["n"] == 0 or mot.startswith("lead nuevo")):
             return ("%s%s Te he llamado por tu mensaje sobre el trastero de 35 m² de Puerto de la Torre. "

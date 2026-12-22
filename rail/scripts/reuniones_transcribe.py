@@ -365,6 +365,28 @@ def _aplicar_acuses():
 
 
 def run():
+    """22/12/2026: la misma etapa la llaman el pipeline y Transcribir_ahora.command
+    (Benjamin, a mano). El cerrojo evita que los dos lancen whisper sobre el mismo
+    audio: quien llega segundo no hace nada y lo dice."""
+    from puente_util import Cerrojo, PuenteError
+    try:
+        with Cerrojo("reuniones_transcribe", caduca_seg=20 * 60):
+            return _run()
+    except PuenteError as e:
+        return {"estado": "ocupado", "detalle": str(e)}
+
+
+def _hilos():
+    """Hilos para whisper (22/12/2026). Por defecto whisper usa 4; el Mac tiene mas.
+    config.json -> whisper.hilos lo fija a mano."""
+    try:
+        n = int(_cfg().get("hilos") or 0)
+    except Exception:
+        n = 0
+    return n if n > 0 else max(4, min(8, os.cpu_count() or 4))
+
+
+def _run():
     _carpetas()
     try:
         _aplicar_acuses()
@@ -493,7 +515,7 @@ def run():
     # repite indefinidamente (Weekly Xavi 07/09: 1888 lineas identicas).
     # -et / -lpt: cortan el segmento cuando la salida es basura en vez de insistir.
     # -bo/-bs: busqueda por haces, mas lento y bastante mas fiable.
-    cmd = [binario, "-m", modelo, "-l", idioma, "-mc", "0",
+    cmd = [binario, "-m", modelo, "-l", idioma, "-t", str(_hilos()), "-mc", "0",
            "-et", "2.6", "-lpt", "-0.8", "-bo", "5", "-bs", "5",
            "--output-txt", "-f", wav]
     log("reuniones: %s -> idioma '%s' (%s)" % (nombre, idioma, motivo_idioma))

@@ -371,6 +371,7 @@ Todo `.py` del primer nivel de `scripts/` tiene que estar nombrado aquí o la et
 | `s4_redaccion.py` | Sustituciones aprendidas de `S4_redaccion_neutra.jsonl` antes del filtro. No relaja el filtro |
 | `gmail_cuota.py` | Pausa y reintento ante el tope por minuto de Gmail. Toda llamada a Gmail pasa por aquí |
 | `borrador_mime.py` | MIME de todo borrador: HTML con la firma de la cuenta, cabeceras de respuesta |
+| `estilo_correo.py` | Estilo de Benjamin para el juez de correo y aviso suave de tono automático (nunca bloquea). Lee `2_Ajustes/estilo_correo.json` (21/12/2026) |
 | `build_deliverable.py` | Motor del job `build`. Usa `render_docx.py`, `render_pptx_base.py` y `clone_slide.py` |
 | `destino_router.py` | Destino determinista de un entregable |
 | `puente_util.py` | Utilidades comunes del puente con ClickUp, el triaje y el timebox |
@@ -468,3 +469,6 @@ Quien añade o cambia un canal, un job, un script o una tarea programada cambia 
 - 13/12/2026 · Lecciones repartidas y `lessons.md` archivado en `9_Archivo/2026-12/20261213_COS_lessons_archivado.md`. Sección 10: trampas 15 a 18 (desde L8, L21, L57 y L65) y subapartado de lecciones pendientes de revisión, con L91 y L92. El Médico (PASO 7b) y el Auditor escriben ahí. Reparto completo: Registro, sección 9. Versión anterior: `9_Archivo/2026-12/20261213_COS_Arquitectura_antes_lecciones.md`.
 - 15/12/2026 · Borradores a todos (Benjamin, chat). `borrador_mime.responder_a_todos` lo usan el job `draft` (`deep_dive.py`) y el triaje (`mail_triage.py`); el triaje ya no pone «Va solo a X». El job `draft` contesta al último mensaje que no es borrador (antes el In-Reply-To podía apuntar a un borrador). Detalle: Registro, 9.8.
 - 16/12/2026 · Etapa `embudos` (`embudo.py`) tras `galaxia31_whatsapp_sync`: embudo por propiedad en dos fases, sin tocar Galaxia 31. Empieza en modo seco. Configuración `2_Ajustes/embudos.json`. Detalle y vuelta atrás: Registro, entrada del 16/12 «Motor de embudos por propiedad». Versión anterior: `9_Archivo/2026-12/20261216_COS_Arquitectura_ANTES_embudo.md`.
+- 21/12/2026 · Estilo de correo (Benjamin, chat): `estilo_correo.py` y `2_Ajustes/estilo_correo.json` nuevos; cambian `mail_triage.py`, `deep_dive.py`, `BASE_JUEZ` y el prompt de WM Partner-Outreach. Detalle y vuelta atrás: Registro, «21/12/2026 · Estilo de correo».
+- 22/12/2026 · Ruta de Contabilidad IBN (Benjamin, chat): `contable_push.py` y `bancos_ibn.py` aceptan «Geteilte Ablagen», «Unidades compartidas» o «Shared drives» como carpeta de unidades compartidas. Detalle y vuelta atrás: Registro, «Ruta de la unidad Contabilidad de IBN».
+- 22/12/2026 · `5_Reuniones/entrada/Transcribir_ahora.command` (lanzador a mano de la etapa `reuniones`) y cerrojo en `reuniones_transcribe.run()`; whisper con `-t`. Detalle: Registro, «22/12/2026 · Transcripción de reuniones a mano».

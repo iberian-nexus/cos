@@ -38,8 +38,12 @@ SECRETOS = os.path.expanduser("~/.aicos/enablebanking")
 CLAVE = os.path.join(SECRETOS, APP_ID + ".pem")
 ESTADO = os.path.join(SECRETOS, "estado.json")
 REDIRECT = "https://iberian-nexus.com/eb-callback"
-CONTABILIDAD = os.path.expanduser(
-    "~/Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com/Unidades compartidas/Contabilidad")
+# 22/12/2026: el nombre de la carpeta de unidades compartidas depende del idioma de Google Drive
+# ("Geteilte Ablagen" desde el 19/12, antes "Unidades compartidas"). Se usa la primera que exista.
+_UNIDADES = ("Geteilte Ablagen", "Unidades compartidas", "Shared drives")
+_CANDIDATAS = [os.path.expanduser(os.path.join(
+    "~/Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com", u, "Contabilidad")) for u in _UNIDADES]
+CONTABILIDAD = next((c for c in _CANDIDATAS if os.path.isdir(c)), _CANDIDATAS[0])
 BANCOS = {   # carpeta Contabilidad/<año>/<carpeta> (decision de Benjamin, 17/11/2026)
     "santander": {"carpeta": "Santander statements", "sesion": "sesion.json",
                   "hist": "_santander_ibn_movimientos.json", "excel": "Santander_IBN_Movimientos_%s.xlsx",
@@ -452,18 +456,28 @@ def _leer_extracto_intereses(ruta):
     return cuenta, fin[0], fin[1], filas
 
 
+# 22/12/2026: Vivid llama "Transaction statement ..." a los extractos nuevos (antes "Statement Interest ...").
+# Si un fichero no es de una cuenta de intereses, _leer_extracto_intereses lo descarta.
+_PATRONES_INTERESES = ("Statement Interest*.csv", "Transaction statement*.csv")
+
+
+def _rutas_intereses(anio):
+    """Extractos de las cuentas de intereses de un año: carpeta de Vivid y todas sus subcarpetas."""
+    import glob
+    base = _dir("vivid_intereses", anio)
+    return sorted(r for p in _PATRONES_INTERESES
+                  for r in glob.glob(os.path.join(base, "**", p), recursive=True))
+
+
 def importar_intereses(hablar=False):
     """Lee todos los extractos de las cuentas de intereses (tambien en subcarpetas) y rehace su historico.
     Los extractos se solapan: un movimiento repetido cuenta tantas veces como en el fichero que mas
     veces lo tenga. Cuadre: la suma por cuenta hasta la fecha del extracto mas reciente tiene que dar
     su saldo final (los saldos iniciales son 0 el 01/03/2026)."""
-    import glob
     rutas = []
     for n in sorted(os.listdir(CONTABILIDAD)) if os.path.isdir(CONTABILIDAD) else []:
         if n.isdigit():
-            base = _dir("vivid_intereses", n)
-            rutas += glob.glob(os.path.join(base, "Statement Interest*.csv"))
-            rutas += glob.glob(os.path.join(base, "*", "Statement Interest*.csv"))
+            rutas += _rutas_intereses(n)
     if not rutas:
         return {"ok": True, "saltado": "sin extractos de intereses"}
     maximos, datos, finales = {}, {}, {}
@@ -573,11 +587,9 @@ def run(forzar=False):
             motivos.append(r["motivo"])
     try:
         # solo cuando cambian los extractos de intereses (si no, reescribiria el Excel cada 30 min)
-        import glob
         firma = sorted("%s|%d" % (os.path.basename(f), int(os.path.getmtime(f)))
                        for n in (os.listdir(CONTABILIDAD) if os.path.isdir(CONTABILIDAD) else []) if n.isdigit()
-                       for f in glob.glob(os.path.join(_dir("vivid_intereses", n), "**", "Statement Interest*.csv"),
-                                          recursive=True))
+                       for f in _rutas_intereses(n))
         firma = hashlib.sha1("\n".join(firma).encode("utf-8")).hexdigest()
         if forzar or est.get("vivid_intereses", {}).get("firma") != firma:
             ri = importar_intereses()

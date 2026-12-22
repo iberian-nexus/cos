@@ -31,11 +31,21 @@ except Exception:
     AICOS_ROOT = os.path.expanduser("~/mnt/AI-CoS")
     def log(m): print(m)
 
-_DRIVE = os.path.expanduser(
-    "~/Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com/Unidades compartidas/Contabilidad/2026/Libros contables")
-if not os.path.isdir(_DRIVE):
-    _DRIVE = os.path.expanduser(
-        "~/mnt/GoogleDrive-benjamin@iberian-nexus.com/Unidades compartidas/Contabilidad/2026/Libros contables")
+# 22/12/2026: Google Drive para Mac llama a la carpeta de unidades compartidas segun el idioma
+# ("Geteilte Ablagen" desde el 19/12, antes "Unidades compartidas"). Se prueban los nombres en orden.
+_UNIDADES = ("Geteilte Ablagen", "Unidades compartidas", "Shared drives")
+_SUB = "Contabilidad/2026/Libros contables"
+_DRIVE = None
+for _base in ("~/Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com", "~/mnt/GoogleDrive-benjamin@iberian-nexus.com"):
+    for _u in _UNIDADES:
+        _c = os.path.expanduser(os.path.join(_base, _u, _SUB))
+        if os.path.isdir(_c):
+            _DRIVE = _c
+            break
+    if _DRIVE:
+        break
+if not _DRIVE:
+    _DRIVE = os.path.expanduser(os.path.join("~/Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com", _UNIDADES[0], _SUB))
 
 LIBROS    = _DRIVE
 JOBS      = os.path.join(AICOS_ROOT, "00_Global", "contable_jobs")

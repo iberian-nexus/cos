@@ -128,8 +128,8 @@
       "nota": "Verificado el 02/09/2026 desde el Mac: la unidad compartida 'Contabilidad' esta montada por Drive para escritorio, asi que el rail puede ESCRIBIR binarios ahi directamente. Esto anula la limitacion 1 del traspaso contable (base64 corrompe los xlsx) y la decision abierta 1 de su apartado 4.3.",
       "_contabilidad": {
         "_por_que_no_esta_en_destinos": "La contabilidad NO pasa por deliver_path. contable_push.py resuelve su propia ruta absoluta (ver su constante _DRIVE) y es el unico escritor de los libros. Estaban aqui como destinos con rutas absolutas y daban ROTO en deliver_check desde el 02/09/2026: el resolutor une segmento a segmento bajo la raiz del ws, asi que una ruta absoluta se convierte en 'Meine Ablage/Users/...'. Tampoco sirve subir con '..': el montaje de Drive no resuelve el salto a la carpeta hermana 'Unidades compartidas'. Se documenta aqui para que nadie las vuelva a meter en destinos.",
-        "carpeta_2026": "/Users/benjaminb./Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com/Unidades compartidas/Contabilidad/2026",
-        "libros_contables": "/Users/benjaminb./Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com/Unidades compartidas/Contabilidad/2026/Libros contables",
+        "carpeta_2026": "/Users/benjaminb./Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com/Geteilte Ablagen/Contabilidad/2026",
+        "libros_contables": "/Users/benjaminb./Library/CloudStorage/GoogleDrive-benjamin@iberian-nexus.com/Geteilte Ablagen/Contabilidad/2026/Libros contables",
         "escritor": "contable_push.py",
         "verificado_el": "2026-09-22"
       }
