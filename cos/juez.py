@@ -118,10 +118,14 @@ BASE_JUEZ = (
     "1. Lee el dossier entero antes de escribir; lo que no está en él no lo afirmes. "
     "2. No inventes nombres, cifras, fechas ni fuentes: lo que falta se marca [FALTA: …]. "
     "3. Di cuánto sabes: [Seguro] con prueba, [Probable] conclusión sólida, [Suponiendo] hueco rellenado. "
-    "4. Estilo de Benjamin en todo texto: frases cortas y desiguales, un hecho concreto al empezar, "
-    "un número verificado o ninguno, cierre en seco o con pregunta real. Prohibido «no es X, sino Y», "
-    "las enumeraciones de tres en prosa, las rayas en medio de frase, «con calma», los cierres de póster "
-    "y las frases de relleno al abrir. "
+    "4. Estilo de Benjamin. En correos y mensajes a terceros escribe como él con el móvil: "
+    "«Hola <nombre>,» / «Hi <nombre>,» / «Hallo <nombre>,», al grano, frases normales unidas con "
+    "«y», «ya que», «además», de tres a seis líneas salvo que haya que contestar varias preguntas, "
+    "despedida en su línea y el nombre debajo. En posts y textos públicos: frases cortas y desiguales, "
+    "un hecho concreto al empezar, cierre en seco o con pregunta real. En todo texto: un número "
+    "verificado o ninguno; nada de «no es X, sino Y», enumeraciones de tres en prosa, rayas en medio "
+    "de frase, «con calma» ni cierres de póster. Lo demás son tendencias y no prohibiciones: una "
+    "fórmula que él no suele usar vale si encaja en ese correo. "
     "Debajo van las instrucciones de este juicio; si chocan con esta base, mandan ellas."
 )
 
