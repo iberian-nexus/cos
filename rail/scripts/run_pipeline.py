@@ -210,7 +210,7 @@ def _copia_codigo():
 # Config: config.json -> pipeline {minutos_completa, franja_ligera {dias, desde, hasta}}.
 # AICOS_PASADA=completa|ligera en el entorno fuerza el tipo (p. ej. a mano).
 ETAPAS_LIGERAS = ("mail", "cos_correo", "dives", "mail_triage", "whatsapp", "cos_whatsapp", "deliver",
-                  "deltas", "remotos", "tablero")
+                  "deltas", "remotos", "tablero", "embudos")  # 23/12/2026 (Benjamin): embudos tambien en las ligeras
 SELLO_COMPLETA = os.path.join(AICOS_LOCAL, "pipeline_ultima_completa.txt")
 
 

@@ -498,6 +498,23 @@ def _traer_correo(svc, job, cuenta, email):
         base, len(msgs), len(traidos), len(no_traidos), usados / 1e6)
 
 
+def _crm(job, fname):
+    """{"type":"crm","herramienta":"query_x|create_x|update_x|invoke_...","args":{...},"escribir":true|false}.
+    Resultado en 00_Global/_traidos/<AAAAMMDD_HHMM>_crm_<herramienta>.json."""
+    import crm_conexion as cc
+    out = {"job": fname, "herramienta": job.get("herramienta"), "cuando": datetime.datetime.now().isoformat(timespec="seconds")}
+    try:
+        res = cc.Crm().llamar(job["herramienta"], escribir=bool(job.get("escribir")), **(job.get("args") or {}))
+        out.update(ok=True, resultado=res)
+    except Exception as e:
+        out.update(ok=False, motivo=str(e)[:500])
+    dest = os.path.join(AICOS_ROOT, "00_Global", "_traidos",
+                        "%s_crm_%s.json" % (datetime.datetime.now().strftime("%Y%m%d_%H%M"), job.get("herramienta")))
+    with open(dest, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=1, default=str)
+    return {"ok": out["ok"], "fichero": os.path.basename(dest), "motivo": out.get("motivo")}
+
+
 def process_jobs():
     if not os.path.isdir(JOBS):
         return
@@ -527,6 +544,14 @@ def process_jobs():
                 # binario construido en el Mac (no correo): no necesita Gmail
                 res = __import__("build_deliverable").process(job)
                 shutil.move(path, os.path.join(DONE, fname))
+                log(f"deep_dive {fname} {res}")
+                continue
+            if job.get("type") == "crm":
+                # 23/12/2026: CRM Why Malaga desde el Mac (via A, crm_conexion.py). Lectura o escritura con la
+                # barrera de crm_conexion (crear y editar en las tablas del embudo; borrar, nunca). Una escritura
+                # no se reintenta sola: si falla, el job va a _bloqueados con su motivo (podria duplicar).
+                res = _crm(job, fname)
+                shutil.move(path, os.path.join(DONE if res.get("ok") else os.path.join(JOBS, "_bloqueados"), fname))
                 log(f"deep_dive {fname} {res}")
                 continue
             if job.get("type") == "buscar_correo":

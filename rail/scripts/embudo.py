@@ -395,6 +395,15 @@ def paso(c, h, wa_msgs, hoy, prop, cal):
             return dict(base, tipo=tipo_def, due=max(_prox_lab(vd + datetime.timedelta(days=1)), hoy), minstart=0, prio=1,
                         motivo="después de la visita del %s" % vd.strftime("%d/%m"), clase="post_visita"), None
 
+    # 2b) estados del CRM con seguimiento propio (23/12/2026, diseño de embudos v2, apartado 3)
+    if c["rol"] == "cliente" and est in SEGUIMIENTO_CLI and not (c["proxima"] and (not ultimo or c["proxima"] > ultimo)):
+        ref = ultimo or ult_act
+        return dict(base, tipo=tipo_def, due=max(_suma_lab(ref, SEGUIMIENTO_CLI[est]), hoy), minstart=0, prio=2,
+                    motivo="seguimiento (%s)" % c["estado"].lower(), clase="seguimiento"), None
+    if c["rol"] == "cliente" and est == "reserva en curso" and not (c["proxima"] and (not ultimo or c["proxima"] > ultimo)):
+        return dict(base, tipo="mensaje", due=max(_prox_lab(ult_act + datetime.timedelta(days=2)), hoy), minstart=0, prio=2,
+                    motivo="reserva: 2 días sin actividad anotada", clase="revision"), None
+
     # 3) fecha fijada a mano
     minstart = 0
     hm = HORA.search(acc)
@@ -582,7 +591,10 @@ def descripcion(p, c, prop, eventos, texto, gui, ruta):
     if not eventos:
         lin.append("· sin movimientos anotados")
     lin.append("")
-    lin.append("Excel: %s · %s. Luego cuéntame el resultado en el chat y lo anoto." % (c["id"], os.path.basename(ruta or "")))
+    if c.get("crm_tipo"):
+        lin.append("CRM: %s (%s). Cuéntame el resultado en el chat de la promoción y lo apunto." % (c["id"], c.get("estado_crm") or c["estado"]))
+    else:
+        lin.append("Excel: %s · %s. Luego cuéntame el resultado en el chat y lo anoto." % (c["id"], os.path.basename(ruta or "")))
     return "\n".join(lin)
 
 
@@ -867,6 +879,225 @@ def filas_whatsapp(clave, bloques, est_p, base):
     return filas, ids
 
 
+
+
+# ------------------------------------------------------------------ fuente CRM (motor v2, 23/12/2026)
+# Para las propiedades con "fuente": "crm" los contactos y el historial salen del CRM Why Malaga (via A,
+# crm_conexion.py, solo registros de Benjamin). Mismos pasos, mismo calendario. Las escrituras (leads de la
+# captura y WhatsApp) van al CRM como Demand + Opportunity + Interaction, solo en modo real. Nunca se borra.
+EST_PROP_CRM = {1: "Descartado", 2: "Aplazado", 3: "Primer contacto", 4: "Primer contacto", 5: "Visita agendada",
+                6: "Visita hecha", 7: "Esperando firma", 8: "Mandato firmado", 9: "Mandato firmado", 10: "Descartado"}
+EST_OPP_CRM = {1: "Lead", 2: "Visita agendada", 3: "Interesado", 4: "Negociaciones", 5: "Oferta", 6: "Reserva en curso",
+               7: "Vendido", 8: "Vendido", 9: "Descartado"}
+SEGUIMIENTO_CLI = {"interesado": 3, "negociaciones": 2, "oferta": 2}
+PREFIJO = re.compile(r"^\s*\[(\d{1,2}):(\d{2})\]\s*")
+QUIEN_RE = re.compile(r"^\s*(Benjamin|Lead|Contacto|Cliente|Propietari[oa]|Agencia|CoS)\s*:\s*", re.I)
+_CRM = {}
+
+
+def _crm():
+    if "c" not in _CRM:
+        import crm_conexion as cc
+        _CRM["c"] = cc.Crm()
+    return _CRM["c"]
+
+
+def _registros(res):
+    if isinstance(res, dict) and "records" in res:
+        return res["records"] or []
+    if isinstance(res, dict) and res.get("id"):
+        return [res]
+    return res if isinstance(res, list) else []
+
+
+def _num_estado(s):
+    m = re.match(r"\s*(\d+)\.", str(s or ""))
+    return int(m.group(1)) if m else 0
+
+
+def _tags_valor(tags, clave):
+    for t in tags or []:
+        if str(t).lower().startswith(clave + ":"):
+            return str(t).split(":", 1)[1].strip()
+    return ""
+
+
+def interaccion_a_fila(it):
+    """Interaction del CRM -> fila de historial del motor (fecha con hora si el resumen la trae, quien, que)."""
+    s = str(it.get("summary") or "")
+    f = _dt(it.get("date")) or datetime.datetime.min
+    m = PREFIJO.match(s)
+    if m:
+        f = f.replace(hour=int(m.group(1)), minute=int(m.group(2)))
+        s = s[m.end():]
+    q = QUIEN_RE.match(s)
+    if q:
+        quien = "Benjamin" if q.group(1).lower() == "benjamin" else ("CoS" if q.group(1).lower() == "cos" else
+                                                                  ("Agencia" if q.group(1).lower() == "agencia" else "Contacto"))
+        s = s[q.end():]
+    else:
+        quien = "CoS" if str(it.get("channel") or "") == "Nota" else "Benjamin"
+    return dict(fecha=f, canal=str(it.get("channel") or ""), quien=quien, que=s.strip(), res=str(it.get("outcome") or ""),
+                next_step=it.get("next_step"), next_step_date=_fecha(it.get("next_step_date")), id=it.get("id"),
+                smid=it.get("source_message_id"), creado=str(it.get("created_date") or ""))
+
+
+def leer_crm(prop, crm=None):
+    """(contactos, hist, meta) de una propiedad con fuente crm, en la misma forma que leer() del Excel."""
+    crm = crm or _crm()
+    pid = (prop.get("crm") or {}).get("id")
+    if not pid:
+        raise ValueError("falta crm.id en embudos.json")
+    p = _registros(crm.llamar("query_property", id=pid))
+    if not p:
+        raise ValueError("el CRM no devuelve la propiedad %s (¿responsable?)" % pid)
+    p = p[0]
+    opps = _registros(crm.llamar("query_opportunity", query={"property": pid}, limit=500))
+    dem_ids = sorted({o.get("demand") for o in opps if o.get("demand")})
+    dems = {}
+    for did in dem_ids:
+        for d in _registros(crm.llamar("query_demand", id=did)):
+            dems[d["id"]] = d
+    for d in _registros(crm.llamar("query_demand", query={"interested_properties": pid}, limit=500)):
+        dems.setdefault(d["id"], d)
+    its = _registros(crm.llamar("query_interaction", query={"related_property": pid}, limit=500))
+    contactos, por_registro = [], {}
+    # propietario
+    pnum = _num_estado(p.get("status"))
+    owner = dict(id=p.get("property_id") or "P", nombre=("%s %s" % (p.get("first_name") or "", p.get("last_name") or "")).strip() or "(propietario)",
+                 tel=p.get("phone"), email=p.get("email"), prefiere=_n(_tags_valor(p.get("tags"), "prefiere")), canal=p.get("source") or "",
+                 origen=p.get("source_detail") or "", perfil="", primer=_fecha(p.get("registration_date")),
+                 estado=EST_PROP_CRM.get(pnum, "Primer contacto"), estado_crm=p.get("status"), accion="", proxima=None, visita=None,
+                 notas="", rol="propietario", crm_tipo="Property", crm_id=pid)
+    if pnum == 2:
+        owner["accion"] = "aplazado"
+    contactos.append(owner)
+    por_registro[pid] = owner["id"]
+    # clientes: una oportunidad = un contacto; demanda sin oportunidad en esta propiedad = un contacto
+    con_opp = set()
+    for o in opps:
+        d = dems.get(o.get("demand")) or {}
+        con_opp.add(o.get("demand"))
+        num = _num_estado(o.get("status"))
+        cid = o.get("opportunity_id") or ("O-" + o["id"][-6:])
+        contactos.append(dict(id=cid, nombre=("%s %s" % (d.get("first_name") or "", d.get("last_name") or "")).strip() or "(sin nombre)",
+                              tel=d.get("phone"), email=d.get("email"), prefiere=_n(_tags_valor(d.get("tags"), "prefiere")),
+                              canal=d.get("source") or "", origen=d.get("source_detail") or "", perfil=d.get("company") or "",
+                              primer=_fecha(o.get("registration_date") or d.get("registration_date")),
+                              estado=EST_OPP_CRM.get(num, "Lead"), estado_crm=o.get("status"), accion="", proxima=None,
+                              visita=o.get("visit_date"), notas=str(d.get("notes") or "")[:300], rol="cliente",
+                              crm_tipo="Opportunity", crm_id=o["id"], demand_id=o.get("demand")))
+        por_registro[o["id"]] = cid
+        if o.get("demand"):
+            por_registro.setdefault(o["demand"], cid)
+    for did, d in dems.items():
+        if did in con_opp:
+            continue
+        num = _num_estado(d.get("status"))
+        cid = d.get("demand_id") or ("D-" + did[-6:])
+        contactos.append(dict(id=cid, nombre=("%s %s" % (d.get("first_name") or "", d.get("last_name") or "")).strip() or "(sin nombre)",
+                              tel=d.get("phone"), email=d.get("email"), prefiere=_n(_tags_valor(d.get("tags"), "prefiere")),
+                              canal=d.get("source") or "", origen=d.get("source_detail") or "", perfil=d.get("company") or "",
+                              primer=_fecha(d.get("registration_date")), estado="Descartado" if num in (6, 7) else "Lead",
+                              estado_crm=d.get("status"), accion="", proxima=None, visita=None, notas=str(d.get("notes") or "")[:300],
+                              rol="cliente", crm_tipo="Demand", crm_id=did, demand_id=did))
+        por_registro[did] = cid
+    # historial
+    hist, smids = {}, set()
+    for it in its:
+        if it.get("source_message_id"):
+            smids.add(it["source_message_id"])
+        cid = (por_registro.get(it.get("related_opportunity")) or por_registro.get(it.get("related_record"))
+               or (owner["id"] if it.get("related_entity") == "Property" else None))
+        if not cid:
+            continue
+        hist.setdefault(cid, []).append(interaccion_a_fila(it))
+    por_id = {c["id"]: c for c in contactos}
+    for cid, v in hist.items():
+        # 23/12/2026: el CRM guarda solo el dia. Con varias interacciones el mismo dia sin hora, manda la ultima creada
+        # (antes ganaba el orden de lectura y salio el paso viejo de Lucia: "enviar el enlace", ya enviado).
+        v.sort(key=lambda x: (x["fecha"], x.get("creado") or ""))
+        conf = [x for x in v if x.get("next_step_date") or x.get("next_step")]
+        if conf and cid in por_id:
+            u = conf[-1]
+            por_id[cid]["accion"] = (str(u.get("next_step") or "") + (" aplazado" if por_id[cid]["accion"] == "aplazado" else "")).strip()
+            por_id[cid]["proxima"] = u.get("next_step_date")
+    meta = dict(property=p, pid=pid, smids=smids, n_opps=len(opps), n_dems=len(dems), n_its=len(its))
+    return contactos, hist, meta
+
+
+def firma_crm(prop, crm=None):
+    """Huella barata de lo que hay en el CRM para una propiedad: ids y fechas de cambio, sin datos de contacto.
+    En las pasadas ligeras, si no cambia (y no hay WhatsApp nuevo) no se relee la propiedad entera."""
+    crm = crm or _crm()
+    pid = (prop.get("crm") or {}).get("id")
+    partes = []
+    for t, q in (("query_property", None), ("query_opportunity", {"property": pid}),
+                 ("query_demand", {"interested_properties": pid}), ("query_interaction", {"related_property": pid})):
+        if q is None:
+            regs = _registros(crm.llamar(t, id=pid, fields=["updated_date"]))
+        else:
+            regs = _registros(crm.llamar(t, query=q, fields=["updated_date"], limit=500))
+        partes.append("%s:%d:%s" % (t, len(regs), max([str(x.get("updated_date")) for x in regs] or [""])))
+    return hashlib.sha1("|".join(partes).encode()).hexdigest()[:16]
+
+
+def pais_de(tel, conf):
+    tabla = conf.get("pais_por_prefijo") or {}
+    s = re.sub(r"[^\d+]", "", str(tel or ""))
+    if s.startswith("00"):
+        s = "+" + s[2:]
+    if not s.startswith("+"):
+        return "España"
+    d = s[1:]
+    for n in (4, 3, 2, 1):
+        if d[:n] in tabla:
+            return tabla[d[:n]]
+    return "España"
+
+
+RESP_DEFECTO = "benjamin@whymalaga.com"
+
+
+def escribir_crm_lead(crm, prop, conf, ev, pid, resp=None):
+    """Lead de la captura -> Demand + Opportunity + Interaction en el CRM. Devuelve el id de la oportunidad.
+    23/12/2026: el CRM solo deja ver a Benjamin lo que lleva su email de responsable; sin el, lo escrito queda invisible."""
+    resp = resp or RESP_DEFECTO
+    nombre = (ev.get("nombre") or "").split()
+    tel = ("+" + tel_wa(ev["tel"])) if tel_wa(ev.get("tel")) else ""
+    canal = "Idealista" if "idealista" in ev["canal"].lower() else ("Web whymalaga.com" if "web" in ev["canal"].lower() else "Otro")
+    dem = crm.llamar("invoke_alta_registro", escribir=True, entity="Demand", data={
+        "first_name": nombre[0] if nombre else "(sin nombre)", "last_name": " ".join(nombre[1:]), "phone": tel,
+        "email": ev.get("email") or "", "country": pais_de(tel, conf), "source": canal, "source_detail": ev.get("que") or "",
+        "status": "1. Lead", "operation": "CompraVenta", "interested_properties": [pid],
+        "registration_date": ev["fecha"].date().isoformat(), "original_message": ev.get("enlace") or "",
+        "responsible_email": resp})
+    dem = (dem.get("body") if isinstance(dem, dict) and "body" in dem else dem) or {}
+    did = dem.get("id")
+    opp = crm.llamar("invoke_alta_registro", escribir=True, entity="Opportunity", data={
+        "demand": did, "property": pid, "type": "CompraVenta", "status": "1. Lead",
+        "registration_date": ev["fecha"].date().isoformat(), "responsible_email": resp})
+    opp = (opp.get("body") if isinstance(opp, dict) and "body" in opp else opp) or {}
+    crm.llamar("create_interaction", escribir=True, date=ev["fecha"].date().isoformat(), channel="Otro" if canal == "Idealista" else "Email",
+               contact=ev.get("nombre") or tel, summary="[%s] Lead: %s%s" % (ev["fecha"].strftime("%H:%M"), "Idealista: " if canal == "Idealista" else "", ev.get("que") or ""),
+               outcome="Pide información", related_entity="Opportunity", related_record=opp.get("id") or did,
+               related_opportunity=opp.get("id"), related_property=pid, source_message_id=ev.get("enlace") or "",
+               related_responsible_email=resp)
+    return opp.get("id") or did
+
+
+def escribir_crm_whatsapp(crm, fila, contacto, pid, resp=None):
+    """Racha de WhatsApp -> Interaction (source_message_id = id del primer mensaje)."""
+    resp = resp or RESP_DEFECTO
+    quien = "Benjamin" if fila["quien"] == "Benjamin" else ("Propietario" if contacto["rol"] == "propietario" else "Lead")
+    rel = {"related_entity": contacto["crm_tipo"], "related_record": contacto["crm_id"], "related_property": pid}
+    if contacto["crm_tipo"] == "Opportunity":
+        rel["related_opportunity"] = contacto["crm_id"]
+    crm.llamar("create_interaction", escribir=True, date=fila["fecha"].date().isoformat(), channel="WhatsApp",
+               contact=contacto["nombre"], summary="[%s] %s: %s" % (fila["fecha"].strftime("%H:%M"), quien, fila["que"]),
+               source_message_id=fila["ids"][0], related_responsible_email=resp, **rel)
+
+
 # ------------------------------------------------------------------ pasada
 def _leer_estado():
     try:
@@ -900,9 +1131,51 @@ def run(dry=False, ahora=None):
     res = {"ok": True, "modo": "seco" if seco_global else "real", "propiedades": {}}
 
     # 1) leer cada propiedad
-    props = {}
+    props, quietas = {}, set()   # quietas: saltadas en la ligera; sus bloques siguen contando como ocupados
     for clave, prop in (conf.get("propiedades") or {}).items():
         if not prop.get("activo", True):
+            continue
+        if prop.get("fuente") == "crm":
+            r = {"fuente": "crm"}
+            if os.environ.get("EMBUDO_SIN_MAC") and not os.environ.get("EMBUDO_CRM_FALSO"):
+                r["aviso"] = "fuente crm: solo se lee desde el Mac"
+                res["propiedades"][clave] = r
+                continue
+            try:
+                ep0 = est["propiedades"].setdefault(clave, {})
+                if os.environ.get("AICOS_PASADA") == "ligera" and not dry:
+                    # 23/12/2026: pasada ligera. Solo se relee si el CRM ha cambiado o hay WhatsApp nuevo de un contacto conocido
+                    fi = firma_crm(prop)
+                    tels = ep0.get("tels") or {}
+                    nuevo_wa = False
+                    if tels and fi == ep0.get("firma"):
+                        falsos = [dict(id=k, nombre="", tel=v, estado="") for k, v in tels.items()]
+                        bloques, _ = chats({clave: falsos}, ahora.astimezone())
+                        vistos = set(ep0.get("wa_vistos") or [])
+                        base_wa = datetime.datetime.fromisoformat(prop.get("base_whatsapp") or prop.get("creado")).astimezone()
+                        nuevo_wa = any(m["id"] not in vistos and datetime.datetime.fromisoformat(m["fecha"]) >= base_wa
+                                       for b in ((bloques or {}).get(clave) or {}).values() for m in b.get("mensajes") or [])
+                        if not nuevo_wa:
+                            r["ligera"] = "sin cambios en el CRM ni WhatsApp nuevo: no se relee"
+                            quietas.add(clave)
+                            res["propiedades"][clave] = r
+                            continue
+                    ep0["firma"] = fi
+                contactos, hist, meta = leer_crm(prop)
+                ep0["tels"] = {c["id"]: str(c["tel"]) for c in contactos if tel_wa(c["tel"])}
+                if os.environ.get("AICOS_PASADA") != "ligera" or dry:
+                    try:
+                        ep0["firma"] = firma_crm(prop)
+                    except Exception:
+                        pass
+            except Exception as e:
+                r["aviso"] = "no leo el CRM: %s" % e
+                res["propiedades"][clave] = r
+                continue
+            r.update(crm={k: v for k, v in meta.items() if k.startswith("n_")})
+            props[clave] = dict(prop=prop, ruta=None, contactos=contactos, hist=hist, r=r, meta=meta,
+                                seco=seco_global or prop.get("modo") == "seco")
+            r["fase"] = fase(contactos)
             continue
         ruta = ruta_excel(prop)
         r = {"excel": os.path.basename(ruta) if ruta else None}
@@ -956,7 +1229,43 @@ def run(dry=False, ahora=None):
         base = datetime.datetime.fromisoformat(prop.get("base_whatsapp") or prop.get("creado")).astimezone()
         fh, ids_base = filas_whatsapp(clave, wa.get(clave), ep, base)
         r["leads_nuevos"] = [(e["nombre"], tel_fmt(e["tel"])) for e in nuevos]
+        if P.get("meta"):
+            fh = [f for f in fh if f["ids"][0] not in P["meta"]["smids"]]
         r["filas_whatsapp"] = len(fh)
+        if P.get("meta"):
+            # fuente crm: escribe en el CRM (solo real); lo escrito se relee para los pasos
+            if (nuevos or fh) and not P["seco"]:
+                crm, pid, por_id, hechos = _crm(), P["meta"]["pid"], {c["id"]: c for c in P["contactos"]}, 0
+                resp = (P["meta"].get("property") or {}).get("responsible_email") or RESP_DEFECTO
+                escritos = set()
+                try:
+                    for ev in nuevos:
+                        escribir_crm_lead(crm, prop, conf, ev, pid, resp)
+                        hechos += 1
+                        if ev.get("enlace"):
+                            escritos.add(ev["enlace"])
+                    for f in fh:
+                        if f["id"] in por_id:
+                            escribir_crm_whatsapp(crm, f, por_id[f["id"]], pid, resp)
+                            hechos += 1
+                            escritos.add(f["ids"][0])
+                    ep["wa_vistos"] = sorted(set(ep.get("wa_vistos") or []) | {i for f in fh for i in f["ids"]} | set(ids_base))[-3000:]
+                    ep["msg_vistos"] = sorted(set(ep.get("msg_vistos") or []) | set(ids))[-2000:]
+                    ep["captura_ok"] = hoy.isoformat()
+                    P["contactos"], P["hist"], P["meta"] = leer_crm(prop)
+                    r["escrito_crm"] = hechos
+                    invisibles = sorted(escritos - P["meta"]["smids"])
+                    if invisibles:
+                        # 23/12/2026: el CRM dijo que si pero al releer no esta. Que se vea en el estado y en el log
+                        r["escritura"] = "escrito pero no se ve al releer: %d (%s)" % (len(invisibles), ", ".join(invisibles[:5]))
+                        log("embudo %s: %s" % (clave, r["escritura"]))
+                except Exception as e:
+                    r["escritura"] = "fallo en el CRM tras %d escrituras: %s" % (hechos, e)
+            elif not P["seco"]:
+                ep["wa_vistos"] = sorted(set(ep.get("wa_vistos") or []) | set(ids_base))[-3000:]
+                ep["msg_vistos"] = sorted(set(ep.get("msg_vistos") or []) | set(ids))[-2000:]
+                ep["captura_ok"] = hoy.isoformat()
+            continue
         if (nuevos or fh) and not P["seco"]:
             bl = _bloqueado(P["ruta"])
             if bl:
@@ -1045,6 +1354,9 @@ def run(dry=False, ahora=None):
             a, b = _m(ini[11:16]), _m(e["end"]["dateTime"][11:16])
             if es_propio(e):
                 pv = e["extendedProperties"]["private"]
+                if pv.get("embudo") in quietas:
+                    extra.append((a, b + 5))
+                    continue
                 k = (pv.get("embudo"), pv.get("contacto"))
                 if any((p["clave"], p["id"]) == k and p["tipo"] == pv.get("tipo") for p in hoy_p):
                     mantener[k] = e

@@ -578,10 +578,18 @@ def run(forzar=False):
     for banco in BANCOS:
         if not _cfg(banco)["sesion"] or not os.path.exists(_sesion(banco)):
             continue
-        try:
-            r = _sync_banco(banco, forzar, hoy, est)
-        except Exception as e:
-            r = {"ok": False, "motivo": "%s: %s" % (banco, str(e)[:300])}
+        # 23/12/2026 (COS-20261218-L2): tras un HTTP 429 (cupo diario de accesos del
+        # consentimiento PSD2 agotado) no se reintenta hasta el dia siguiente.
+        if not forzar and est.get(banco, {}).get("cupo_agotado") == hoy:
+            r = {"ok": False, "motivo": "%s: cupo diario del banco agotado (HTTP 429); se reintenta manana" % banco,
+                 "saltado": True}
+        else:
+            try:
+                r = _sync_banco(banco, forzar, hoy, est)
+            except Exception as e:
+                if "HTTP 429" in str(e):
+                    est[banco] = dict(est.get(banco, {}), cupo_agotado=hoy)
+                r = {"ok": False, "motivo": "%s: %s" % (banco, str(e)[:300])}
         res[banco] = r
         if r.get("motivo"):
             motivos.append(r["motivo"])

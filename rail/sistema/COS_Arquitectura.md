@@ -172,6 +172,7 @@ WhatsApp dictado, mismo sitio, nombre `AAAAMMDD_HHMM_whatsapp_<para>.json`:
 | `traer` | `{"type":"traer","fichero":"<nombre>"}` | Copia en `00_Global/_traidos/` con `.origen.json`. Hasta 25 MB. Si el nombre no está en el índice, se para y propone parecidos |
 | `traer_correo` | `{"type":"traer_correo","account":"eph\|wm\|nex","thread_id":"<id>"}` | Hilo entero y adjuntos en `_traidos/`. Los borradores del hilo van marcados «BORRADOR SIN ENVIAR» |
 | `buscar_correo` | `{"type":"buscar_correo","consulta":"…","cuentas":["eph","wm","nex"],"desde":"AAAA-MM-DD","max_hilos":20}` | `_traidos/<fecha>_busqueda_correo_<consulta>.md`, una sección por cuenta |
+| `crm` | `{"type":"crm","herramienta":"query_x\|create_x\|update_x\|invoke_alta_registro","args":{…},"escribir":true}` | CRM Why Malaga desde el Mac (vía A, `crm_conexion.py`; barrera: crear y editar en Property, Demand, Opportunity, Interaction, CommercialTask e Improvement; borrar, nunca). Resultado en `_traidos/<fecha>_crm_<herramienta>.json`. Si falla va a `jobs/_bloqueados` y no se reintenta (una escritura podría duplicarse) |
 | búsqueda (dive) | `{"name":"…","account":"eph\|wm","query":"…","max":20}` | `WS_*/dives/<name>.json` |
 | `build` | `{"type":"build","format":"…","ws":"…","destino":"<clave>"\|null,"task_id":"…","filename":"…","spec":{…}}` | Binario construido en el Mac con el estilo del ws, redacción neutra y filtro S4. Formatos: `pptx`, `pptx_base`, `xlsx`, `xlsx_append`, `docx`, `docx_edit`, `pdf` |
 | `estrategia_respuestas` | `{"type":"estrategia_respuestas","hoja":"S<NN>","respuestas":[{"id":"Q70","respuesta":"…"}],"nuevas":[…],"listo":false,"origen":"…"}` | Escribe en «Respuesta de Benjamin» del tracker sin pisar nada |
@@ -326,7 +327,7 @@ Todo `.py` del primer nivel de `scripts/` tiene que estar nombrado aquí o la et
 | `galaxia_whatsapp` | `galaxia_whatsapp.py` | Chats con los leads del Excel → `WS_WhyMalaga/galaxia_whatsapp.json` |
 | `galaxia_agencias_whatsapp` | `galaxia_agencias_whatsapp.py` | Chats con las agencias de Galaxia 31. Solo lectura |
 | `galaxia31_whatsapp_sync` | `galaxia31_whatsapp_sync.py` | Mensajes nuevos → hoja Historial del Excel, solo añade |
-| `embudos` | `embudo.py` | Embudo por propiedad WM en dos fases (propietario y venta), uno por entrada de `2_Ajustes/embudos.json`. Excel por propiedad en su carpeta del listing (solo añade filas), chats por teléfono, captura de avisos de Idealista y web, bloques `⏳ 🏡` en IBN con marca `cos_embudo` (Galaxia no los ve). Modo `seco`: solo plan en `WS_WhyMalaga/embudos_estado.json` |
+| `embudos` | `embudo.py` | Embudo por propiedad WM en dos fases (propietario y venta), uno por entrada de `2_Ajustes/embudos.json`. Excel por propiedad en su carpeta del listing (solo añade filas), chats por teléfono, captura de avisos de Idealista y web, bloques `⏳ 🏡` en IBN con marca `cos_embudo` (Galaxia no los ve). Modo `seco`: solo plan en `WS_WhyMalaga/embudos_estado.json`. Desde el 23/12, con `fuente: crm` lee y escribe el CRM Why Malaga (vía A, `crm_conexion.py`) en lugar del Excel. Corre también en las pasadas ligeras: ahí solo relee una propiedad del CRM si cambia su huella (fechas de cambio) o hay WhatsApp nuevo de un contacto conocido |
 | `deliver` | `deliver_queue.py` | Cola de entrega (canal 5). Usa `destino_router.py` y `s4_redaccion.py` |
 | `deltas` | (`~/cos`, `cos/nucleo.py`); reserva: `compact_deltas.py` | Aplica deltas y exporta `master_todo.json`. `compact_deltas.py` solo actúa si la base no está en modo registro; usa `scoring.py` |
 | `remotos` | `remotos.py` (`ingerir`) | Canal 2 |
@@ -389,6 +390,7 @@ Todo `.py` del primer nivel de `scripts/` tiene que estar nombrado aquí o la et
 | `sesion_delta.py` | Sección 5.1 |
 | `historial.py` | `python3 scripts/historial.py <ID>`: ficha de una tarea archivada |
 | `autorizar_cuenta.py` | OAuth de una cuenta de Gmail, en la Terminal del Mac |
+| `crm_conexion.py` | PRUEBA (23/12/2026): autoriza al Mac en el CRM Why Malaga (Base44, App MCP). Órdenes `sonda`, `autorizar`, `probar`. Lee siempre; escribe solo si quien llama pasa `escribir=True` (crear y editar en Property, Demand, Opportunity, Interaction, CommercialTask, Improvement y `alta_registro`; borrar, nunca). En la Terminal del Mac; no es etapa de la pasada |
 | `ee_offer_docx.py` | Ofertas y term sheets de Ephemerall Energy en `.docx` (skill de ofertas). Solo EPH |
 | `clickup_vincular.py` | Pone el ID de ClickUp en una tarea. El camino normal es `sesion_delta.py --clickup` |
 | `lead_extract.py` | Extractor de leads para búsquedas puntuales |
@@ -472,3 +474,6 @@ Quien añade o cambia un canal, un job, un script o una tarea programada cambia 
 - 21/12/2026 · Estilo de correo (Benjamin, chat): `estilo_correo.py` y `2_Ajustes/estilo_correo.json` nuevos; cambian `mail_triage.py`, `deep_dive.py`, `BASE_JUEZ` y el prompt de WM Partner-Outreach. Detalle y vuelta atrás: Registro, «21/12/2026 · Estilo de correo».
 - 22/12/2026 · Ruta de Contabilidad IBN (Benjamin, chat): `contable_push.py` y `bancos_ibn.py` aceptan «Geteilte Ablagen», «Unidades compartidas» o «Shared drives» como carpeta de unidades compartidas. Detalle y vuelta atrás: Registro, «Ruta de la unidad Contabilidad de IBN».
 - 22/12/2026 · `5_Reuniones/entrada/Transcribir_ahora.command` (lanzador a mano de la etapa `reuniones`) y cerrojo en `reuniones_transcribe.run()`; whisper con `-t`. Detalle: Registro, «22/12/2026 · Transcripción de reuniones a mano».
+- 23/12/2026 · Job `crm` en `deep_dive.py`: los chats leen y escriben en el CRM Why Malaga a través del Mac (vía A). Copia previa `9_Archivo/scripts__archiv/20261223_deep_dive_ANTES_crm.py`. Detalle: Registro, 23/12.
+- 23/12/2026 · Motor de embudos v2: las propiedades con `fuente: crm` salen del CRM Why Malaga (propiedad, oportunidades, demandas e interacciones) y la captura y el WhatsApp escriben allí. Copia previa `9_Archivo/scripts__archiv/20261223_embudo_ANTES_crm_v2.py`. Detalle: Registro, 23/12.
+- 23/12/2026 · `embudos` entra en `ETAPAS_LIGERAS` (lead nuevo con WhatsApp y bloque en unos 10 minutos). En la ligera se compara una huella barata del CRM antes de releer. Copias previas `9_Archivo/scripts__archiv/20261223_run_pipeline_ANTES_embudos_ligera.py` y `20261223_embudo_ANTES_ligera.py`. Detalle: Registro, 23/12.
