@@ -1057,9 +1057,33 @@ def pais_de(tel, conf):
 
 
 RESP_DEFECTO = "benjamin@whymalaga.com"
+FECHA_TABLA = {"Property": ("query_property", "update_property"), "Opportunity": ("query_opportunity", "update_opportunity"),
+               "Demand": ("query_demand", "update_demand")}
 
 
-def escribir_crm_lead(crm, prop, conf, ev, pid, resp=None):
+def subir_ultima_interaccion(crm, pendientes):
+    """26/12/2026 (Benjamin): el CRM salta con «sin primer contacto» / «sin interaccion» si last_interaction_date esta vacia.
+    pendientes = {(entidad, id): fecha}. Solo adelanta la fecha, nunca la retrasa. Devuelve cuantas cambio."""
+    n = 0
+    for (ent, rid), f in pendientes.items():
+        if ent not in FECHA_TABLA or not rid or not f:
+            continue
+        q, u = FECHA_TABLA[ent]
+        reg = _registros(crm.llamar(q, id=rid, fields=["last_interaction_date"]))
+        actual = str((reg[0] if reg else {}).get("last_interaction_date") or "")
+        if actual >= f.isoformat():
+            continue
+        crm.llamar(u, escribir=True, id=rid, data={"last_interaction_date": f.isoformat()})
+        n += 1
+    return n
+
+
+def _apuntar(pend, ent, rid, f):
+    if rid and f and (pend.get((ent, rid)) is None or pend[(ent, rid)] < f):
+        pend[(ent, rid)] = f
+
+
+def escribir_crm_lead(crm, prop, conf, ev, pid, resp=None, pend=None):
     """Lead de la captura -> Demand + Opportunity + Interaction en el CRM. Devuelve el id de la oportunidad.
     23/12/2026: el CRM solo deja ver a Benjamin lo que lleva su email de responsable; sin el, lo escrito queda invisible."""
     resp = resp or RESP_DEFECTO
@@ -1083,10 +1107,13 @@ def escribir_crm_lead(crm, prop, conf, ev, pid, resp=None):
                outcome="Pide información", related_entity="Opportunity", related_record=opp.get("id") or did,
                related_opportunity=opp.get("id"), related_property=pid, source_message_id=ev.get("enlace") or "",
                related_responsible_email=resp)
+    if pend is not None:
+        _apuntar(pend, "Opportunity", opp.get("id"), ev["fecha"].date())
+        _apuntar(pend, "Demand", did, ev["fecha"].date())
     return opp.get("id") or did
 
 
-def escribir_crm_whatsapp(crm, fila, contacto, pid, resp=None):
+def escribir_crm_whatsapp(crm, fila, contacto, pid, resp=None, pend=None):
     """Racha de WhatsApp -> Interaction (source_message_id = id del primer mensaje)."""
     resp = resp or RESP_DEFECTO
     quien = "Benjamin" if fila["quien"] == "Benjamin" else ("Propietario" if contacto["rol"] == "propietario" else "Lead")
@@ -1096,6 +1123,10 @@ def escribir_crm_whatsapp(crm, fila, contacto, pid, resp=None):
     crm.llamar("create_interaction", escribir=True, date=fila["fecha"].date().isoformat(), channel="WhatsApp",
                contact=contacto["nombre"], summary="[%s] %s: %s" % (fila["fecha"].strftime("%H:%M"), quien, fila["que"]),
                source_message_id=fila["ids"][0], related_responsible_email=resp, **rel)
+    if pend is not None:
+        _apuntar(pend, contacto["crm_tipo"], contacto["crm_id"], fila["fecha"].date())
+        if contacto["crm_tipo"] == "Opportunity":
+            _apuntar(pend, "Demand", contacto.get("demand_id"), fila["fecha"].date())
 
 
 # ------------------------------------------------------------------ pasada
@@ -1237,21 +1268,25 @@ def run(dry=False, ahora=None):
             if (nuevos or fh) and not P["seco"]:
                 crm, pid, por_id, hechos = _crm(), P["meta"]["pid"], {c["id"]: c for c in P["contactos"]}, 0
                 resp = (P["meta"].get("property") or {}).get("responsible_email") or RESP_DEFECTO
-                escritos = set()
+                escritos, pend = set(), {}
                 try:
                     for ev in nuevos:
-                        escribir_crm_lead(crm, prop, conf, ev, pid, resp)
+                        escribir_crm_lead(crm, prop, conf, ev, pid, resp, pend)
                         hechos += 1
                         if ev.get("enlace"):
                             escritos.add(ev["enlace"])
                     for f in fh:
                         if f["id"] in por_id:
-                            escribir_crm_whatsapp(crm, f, por_id[f["id"]], pid, resp)
+                            escribir_crm_whatsapp(crm, f, por_id[f["id"]], pid, resp, pend)
                             hechos += 1
                             escritos.add(f["ids"][0])
                     ep["wa_vistos"] = sorted(set(ep.get("wa_vistos") or []) | {i for f in fh for i in f["ids"]} | set(ids_base))[-3000:]
                     ep["msg_vistos"] = sorted(set(ep.get("msg_vistos") or []) | set(ids))[-2000:]
                     ep["captura_ok"] = hoy.isoformat()
+                    try:
+                        r["fecha_ultima_interaccion"] = subir_ultima_interaccion(crm, pend)
+                    except Exception as e2:
+                        r["fecha_ultima_interaccion"] = "fallo: %s" % e2
                     P["contactos"], P["hist"], P["meta"] = leer_crm(prop)
                     r["escrito_crm"] = hechos
                     invisibles = sorted(escritos - P["meta"]["smids"])
