@@ -588,8 +588,8 @@ def _registrar_decisiones(nuevas):
 def _emitir_decisiones_tarea(decisiones, tasks_by_id):
     """Un OK/NO sobre una linea que nombra una tarea tiene que LLEGAR a la tarea,
     no quedarse en un json que nadie lee. Transporte determinista (Ley 2): se
-    emite un delta con el comentario de Benjamin; el OK ademas marca needs_impl
-    para que el Executor lo recoja."""
+    emite un delta con el comentario de Benjamin; el OK ademas marca needs_impl:
+    sube en /siguiente-tarea-cos y en «Te toca a ti» (Executor apagado, 28/12/2026)."""
     ops, ts = [], datetime.datetime.now()
     sello = ts.strftime("%d/%m %H:%M")
     for d in decisiones:
@@ -1824,17 +1824,17 @@ def write_board(force=False):
     try:
         _ya = {t.get("id") for t in vencidas[:8]} | {t.get("id") for t in hoy_dl[:8]}
         _tuyas = [t for t in abiertas if t.get("estado") in ("next", "in_progress")
-                  and es_accion_de_benjamin(t) and t.get("id") not in _ya]
+                  and (es_accion_de_benjamin(t) or t.get("needs_impl")) and t.get("id") not in _ya]
         _tuyas = [t for t in _tuyas if _clave_aviso(t.get("id")) not in _avisos_desc]
         _tuyas.sort(key=lambda t: (str(t.get("deadline") or "9999"), -(t.get("score") or 0)))
         if _tuyas:
-            _sec("👤 Te toca a ti (el Executor no las coge) — X quita la línea, no cierra")
+            _sec("👤 Te toca a ti (o a un chat con /siguiente-tarea-cos) — X quita la línea, no cierra")
             for t in _tuyas[:TUYAS_EN_HOY]:
                 _sa = _RE_ACCION_BENJAMIN.sub("", str(t.get("siguiente_accion") or ""), count=1).strip()
                 _dl = (" · vence %s" % t.get("deadline")) if t.get("deadline") else ""
                 _line("%s → %s%s  (%s)" % ((t.get("titulo") or "")[:60], _sa[:85], _dl, t.get("id")), body, bullet=True)
             if len(_tuyas) > TUYAS_EN_HOY:
-                _line("…y %d más con «Benjamin:» en la hoja Tareas." % (len(_tuyas) - TUYAS_EN_HOY), body, bullet=True)
+                _line("…y %d más en la hoja Tareas." % (len(_tuyas) - TUYAS_EN_HOY), body, bullet=True)
     except Exception as _e:
         log("tablero: seccion te-toca-a-ti fallo (%s)" % _e)
     # 2-ter) ❓ PREGUNTAS SIN CONTESTAR (COS-20261014-S11): ultimo mensaje del hilo es
@@ -2189,7 +2189,7 @@ def write_board(force=False):
     _w("• Hoja Cola: todo lo que lleva %d días sin moverse. Columna A: X = cerrar · OK = devolverla al Tablero. Nada se cierra solo por estar ahí." % DIAS_COLA, body)
     _w("• En la pestaña Hoy, columna C: X = cerrar/descartar · OK = apruebo, hazlo · NO = rechazo.", body)
     _w("  En «Pendiente de ti» la X cierra la tarea; en los avisos solo quita la línea (7 días).", body)
-    _w("• Que el CoS desarrolle una tarea ya: dilo en un chat; su siguiente acción empezará por «EJECUTAR:» y el Executor la toma.", body)
+    _w("• Que el CoS desarrolle una tarea ya: pídela en un chat, que la hace en el momento. Un OK en Hoy la sube entre lo urgente de /siguiente-tarea-cos. Nada la hace solo: el Executor se apagó el 28/12/2026.", body)
     _w("• Pestaña WhatsApp: propuestas de respuesta a los chats de la lista blanca y a los leads de Galaxia 31. El botón abre el chat con el texto escrito; tú decides si lo envías. Cuando contestas (o lo anotas en el Historial), la fila desaparece. Para descartarla sin contestar, pon una X en «Desestimar (X)».", body)
     _w("• LIBERAR palabra del filtro S4 (falso positivo que retiene un entregable): en A escribe LIBERAR-S4 y en C las palabras separadas por comas (respeta multi-palabra, p.ej. \"Casa Padel\"). Es determinista, no pasa por el LLM: esas palabras dejan de bloquear y el retenido afectado sale en la siguiente pasada. Mira qué palabras retienen cada entregable en la hoja \"🩺 Salud\".", body)
     # ===== Tab 💬 WHATSAPP (02/12/2026, prueba pedida por Benjamin) =====

@@ -104,7 +104,7 @@ Un canal son tres piezas: quién escribe, qué lo transporta, quién lo consume.
 
 **Dónde lo ve Benjamin.** `Tablero_Tareas.xlsx`, hojas: Hoy (primera), 💬 WhatsApp, Tareas, Cola, 🩺 Salud, 🧟 Tarjetas paradas, Cómo dar entrada al CoS, 📄 Documentos, Hechas. Secciones de Hoy: 🔴 Requieren tu revisión, 🔧 fallos con su arreglo, 💳 juez por API, 🏷 Empresa sin confirmar, 🔁 ClickUp por revisar, 🎙 Reuniones, ❓ Preguntas de terceros sin contestar, ⏲ Pendiente de ti, ⏱ Time boxing, ▶ Top accionable, 🧹 ¿Obsoletas?, 📄 Documentos nuevos (mira `00_Global`, las `WS_*` y el primer nivel de `1_Hoy` y `3_Sistema`). La página «CoS · Tablero» de claude.ai lee el xlsx y `TAREAS_ABIERTAS.json` por el conector de Drive; sus botones ✓ y ✗ escriben por el canal 2.
 
-**Retirado, para que nadie lo busque:** `Entrada_CoS.xlsx`, `entrada_reader`, la bandeja con acuse y `REVISAR_ClickUp.md` (D8, 02/12); el Evening Brief y `hoy_brief.json` (sin escritor); `usage_tracker` y `usage_rollup` (15/10); la orden `EJECUTAR:` no la atiende nadie mientras el Executor esté pausado.
+**Retirado, para que nadie lo busque:** `Entrada_CoS.xlsx`, `entrada_reader`, la bandeja con acuse y `REVISAR_ClickUp.md` (D8, 02/12); el Evening Brief y `hoy_brief.json` (sin escritor); `usage_tracker` y `usage_rollup` (15/10); el Executor (apagado del todo el 28/12): nada desarrolla tareas solo.
 
 ## 4. Qué puede cada tipo de sesión
 
@@ -154,7 +154,7 @@ Sin Mac, fichero nuevo en `todo_deltas/remotos/` (`contentMimeType` application/
 - Campos: `estado`, `titulo`, `siguiente_accion`, `comentario_benjamin`, `nota_cos`, `deadline`, `prioridad`, `entregable`, `documento_revisar`, `duracion_min`, `enlace`, `ws`, `ws_sin_confirmar`. En `add`, además `dependencias`.
 - Estados: `inbox`, `next`, `in_progress`, `waiting`, `review`, `done`, `later`, `cancelled`, `postponed`. Prioridad: `Critical`, `High`, `Normal`, `Low`. `ws`: `EPH`, `WM`, `NEX`, `COS`, `TRD`, `PERSONAL`. El campo se llama `ws`, nunca `workspace`.
 - Remoto: si la tarea cambió desde la foto, se aplica lo que no choca y lo que choca va a `remotos/rechazados/<fichero>_NO_APLICADO.json`. La etapa queda en rojo mientras haya rechazos de menos de 24 h sin mover a `rechazados/archiv/`.
-- `siguiente_accion` que empieza por `EJECUTAR:` marca `needs_impl` para el Executor (pausado).
+- `siguiente_accion` que empieza por `EJECUTAR:`, o un OK en Hoy, marca `needs_impl`. Desde el 28/12 (Executor apagado) eso sube la tarea entre lo urgente de `sesion_delta.py --siguiente` y la enseña en Hoy, «Te toca a ti». La trabaja un chat; al dejar otro `siguiente_accion`, la marca se quita sola.
 - IDs: `<WS>-AAAAMMDD-<n>`; sufijos `-S<n>` sesión, `-R<n>` reunión, `-W<n>` WhatsApp, `-M<n>` correo, `NEX-CONT-*` y `NEX-OPT-*` contable.
 
 WhatsApp dictado, mismo sitio, nombre `AAAAMMDD_HHMM_whatsapp_<para>.json`:
@@ -253,7 +253,7 @@ Horas de Madrid. Cinco tareas tienen el cron en UTC y en invierno corren una hor
 | Juez por API (dentro de la pasada) | cada pasada con algo que juzgar; reuniones solo en las completas | Sonnet | Correo, WhatsApp, reuniones. Tope de 80 $ al mes con escalera (Registro 2.3) |
 | Scan L-V | L-V 12:53 | Sonnet 5 | Reserva si el juez no tiene crédito. Escribe `hoy_scan.json` |
 | Scan fin de semana | apagado desde el 11/12 | n/a | Copia del Scan L-V. Al encenderlo se le copia el texto del L-V |
-| Executor | pausado hasta el 28/12 (antes L-V 07:00 y 22:00) | Opus 5 | Entregables por jobs y deltas. Mientras esté pausado nadie atiende `EJECUTAR:` |
+| Executor | apagado del todo el 28/12/2026 (Benjamin) | n/a | Hacía entregables por jobs y deltas. Ese trabajo se pide ahora en un chat |
 | EPH Cierre weekly BB/XG | L-V 21:47; solo trabaja la noche de la weekly | Opus 5.5 | Acta por tema en `*_EPH_Weekly_S<NN>_Cierre.json`. No crea tareas |
 | Weekly Review | viernes 16:00 (17:00 en verano) | Opus 5 | Balance, obsoletas, limitaciones de la semana, economía |
 | EPH Prep weekly BB/XG | domingo 19:00 (20:00 en verano) | Opus 5 | Hoja S<NN> del tracker por `xlsx_append`. Empieza leyendo `prep_bbxg_feedback.json` |
@@ -273,7 +273,7 @@ Formato que espera el script: ID entre comillas invertidas en la primera columna
 
 | ID | Tarea | Real (12/12) | Esperado | periodo_max_h | Huella (patrones) | Nota |
 |---|---|---|---|---|---|---|
-| `trig_01KCFHUnB8BqSMThP9DX3UWH` | Executor (pausado, a prueba hasta el 28/12) | apagada | apagada | 60 | `todo_deltas/*_delta_executor.json` | No encender desde un chat |
+| `trig_01KCFHUnB8BqSMThP9DX3UWH` | Executor (apagado del todo, 28/12) | apagada | apagada | 60 | `todo_deltas/*_delta_executor.json` | No encender desde un chat |
 | `trig_012yWL6TyGBcpoKgP1QGSsAg` | CoS Scan L-V (reserva del juez) | encendida | encendida | 78 | `todo_deltas/*_scan_delta.json` · `00_Global/hoy_scan.json` · `scans/*_scan.json` | El hueco más largo va de viernes a lunes desde que el Scan de fin de semana está apagado |
 | `trig_018mkkEApD1pXyK9HYVcTaGJ` | CoS Scan fin de semana | apagada | apagada | n/a | `todo_deltas/*_scan_delta.json` | No tocar |
 | `trig_014v1biguFYk4oPvBdd12KTg` | CoS Médico semanal | encendida | encendida | 175 | `3_Sistema/*_Medico_Parte.md` | Lunes 02:40 |
@@ -289,7 +289,6 @@ Formato que espera el script: ID entre comillas invertidas en la primera columna
 Cómo leer un resultado:
 - `vencido` significa «míralo». El script no distingue «no corrió» de «corrió y no produjo nada», y un vencido no pone la etapa en rojo.
 - El Cierre weekly sale vencido cada semana sin weekly. El 12/12 lo está: el último cierre es el de la S49, del 30/11.
-- El Executor solo deja huella si hizo algo.
 - Una pasada que termina en menos de 60 segundos es señal débil: registra que el arranque se entregó.
 
 ### 7.3 Fuera del CoS
@@ -444,7 +443,7 @@ Heredadas del Handoff y del traspaso del 12/12. Solo las que siguen siendo verda
 
 Aquí escriben el Médico y el Auditor sus lecciones nuevas, siempre al final de esta sección, justo encima de «## 11. Cambios», con el número siguiente a la última y la marca «pendiente de revisar por Benjamin». Cuando Benjamin revisa una, la pasa a la lista numerada de arriba, a la guía de entregables o al Reglamento, o la descarta. Quien añade una lección actualiza la línea siguiente.
 
-Última lección numerada: L92
+Última lección numerada: L93
 
 #### L91 — Un borrador que propone huecos de agenda caduca con el último hueco
 **Fecha:** 05/12/2026 · **Coste:** dos noches seguidas el Médico tuvo que reescribir borradores cuyos huecos ya habían pasado: Israel Cohen (Powerfill), con huecos del 1 al 3/12, cuatro días esperando; y Danblar (Lluís y Jorge), que ofrecía el viernes 4/12 a las 14:00. Ninguno salió mientras era válido.
@@ -459,6 +458,12 @@ Gmail se lee desde varias funciones y cada arreglo se hizo solo en la que falló
 **Lección:** al corregir cómo se lee un correo (HTML, citas, borradores, recortes), se buscan con grep todas las lecturas de Gmail en `scripts/` (`threads().get`, `messages().get`) y se corrigen o se descartan por escrito en la misma cura. Un borrador nunca es prueba de que algo se dijo.
 *(Médico 08/12/2026, pendiente de revisar por Benjamin; parte 20261208_Medico_Parte.md)*
 *Clasificada el 13/12/2026: causa «Contrato en prosa que se desincroniza» (como L77 y L81: el arreglo llegó a una de varias copias). El diseño nuevo la previene con un adaptador por fuente (`correo.py`). Que todas las lecturas de Gmail de `scripts/` pasen ya por él no está comprobado [Suponiendo]. Sigue vigente como trampa.*
+
+#### L93 — Una huella numérica comparada como texto rechaza el mismo número
+**Fecha:** 28/12/2026 · **Coste:** dos jobs de la casilla 46 del Resumen 303 (T4) de IBN estuvieron seis días en `contable_jobs/rechazados` con aviso en REPARAR y en el Tablero. El 22/12 `contable_push.py` rechazó el job del 19/12 porque la hoja guardaba -36 y el job esperaba -36.0. La reemisión del 24/12 llegó cuando otra pasada ya había dejado la celda en -63,57, y también cayó. Desde entonces la revisión contable manda la casilla 46 en un job aparte por miedo a otro rechazo.
+`set_celda` compara `str(actual)` con `str(esperado)`. Para un número eso no es una huella: es su forma de escribirse. Y lo rechazado no lo consume nadie, así que una reemisión que no lee la celda en ese momento nace vieja.
+**Lección:** las huellas de valor se comparan por tipo: números como números (con tolerancia de céntimo), texto como texto. Quien reemite un job rechazado lee el valor actual justo antes y, en la misma sesión, archiva el rechazado que sustituye.
+*(Médico 28/12/2026, pendiente de revisar por Benjamin; parte 20261228_Medico_Parte.md)*
 
 ## 11. Cambios
 
@@ -478,3 +483,6 @@ Quien añade o cambia un canal, un job, un script o una tarea programada cambia 
 - 23/12/2026 · Motor de embudos v2: las propiedades con `fuente: crm` salen del CRM Why Malaga (propiedad, oportunidades, demandas e interacciones) y la captura y el WhatsApp escriben allí. Copia previa `9_Archivo/scripts__archiv/20261223_embudo_ANTES_crm_v2.py`. Detalle: Registro, 23/12.
 - 23/12/2026 · `embudos` entra en `ETAPAS_LIGERAS` (lead nuevo con WhatsApp y bloque en unos 10 minutos). En la ligera se compara una huella barata del CRM antes de releer. Copias previas `9_Archivo/scripts__archiv/20261223_run_pipeline_ANTES_embudos_ligera.py` y `20261223_embudo_ANTES_ligera.py`. Detalle: Registro, 23/12.
 - 26/12/2026 · `embudo.py`: tras escribir interacciones en el CRM, adelanta `last_interaction_date` en la propiedad, la oportunidad y la demanda enlazadas (nunca la retrasa), para que no salten las alarmas del CRM de «sin primer contacto» o «sin interacción». Alessandri (P-039) pasa a `fuente: crm`. Copia previa `9_Archivo/scripts__archiv/20261226_embudo_ANTES_ultima_interaccion.py`. Detalle: Registro, 25 y 26/12.
+- 28/12/2026 · Etapa `embudo_citas` (`scripts/embudo_citas.py`) tras `embudos`: las citas con día y hora exactos pactadas por WhatsApp en las propiedades del motor (clientes y propietarios) van como bloque ocupado a IBN (`cos_cita=1`, `cos_cita_lead=<clave>:<contacto>`). Reutiliza `galaxia31_citas.py` sin tocarlo; estado en `WS_WhyMalaga/embudo_citas_estado.json`. Copia previa `9_Archivo/scripts__archiv/20261228_run_pipeline_ANTES_embudo_citas.py`. Detalle: Registro, 28/12.
+- 28/12/2026 · `scripts/idioma_wa.py` (nuevo, lo usan `embudo.py` y `galaxia31_llamadas.py`): el WhatsApp sugerido va en el idioma de su chat (español, inglés o alemán; sin chat, el campo de idioma del CRM; si no, español). Los dos motores aceptan textos que empiezan por Hi/Hallo además de Hola. Detalle: Registro, 28/12.
+- 28/12/2026 · Executor apagado del todo (Benjamin). Cambian `sesion_delta.py` y `tablero.py` (qué pasa con `EJECUTAR:` y con un OK en Hoy), el prompt del Scan L-V y las secciones 3, 5 y 7 de este documento. `contable_push.py` compara los números como números en `valor_esperado_actual` (L93). Detalle y vuelta atrás: Registro, «28/12/2026 · Executor apagado y cierre del rediseño». Versión anterior: `9_Archivo/2026-12/20261228_COS_Arquitectura_ANTES_executor.md`.

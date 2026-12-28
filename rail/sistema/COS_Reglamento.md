@@ -1,8 +1,8 @@
 # Reglamento del AI-CoS
 
-**v1.4 · 22/12/2026.** Rige desde el 12/12/2026. Las seis decisiones que esperaba el borrador las contestó Benjamin por voz el 12/12; su respuesta literal está en el Registro de decisiones, sección 5.
-- La parte 3 (prompt base) la aprobó Benjamin el 12/12/2026 y está puesta en los diez prompts de tareas programadas encendidos.
-- Las instrucciones del proyecto (v19) llevan aún S3 y S5 antiguas. Hasta que Benjamin pegue la v20, si se contradicen, manda este Reglamento con el Registro.
+**v1.4.2 · 28/12/2026.** Rige desde el 12/12/2026. Las seis decisiones que esperaba el borrador las contestó Benjamin por voz el 12/12; su respuesta literal está en el Registro de decisiones, sección 5.
+- La parte 3 (prompt base) la aprobó Benjamin el 12/12/2026 y está puesta en los diez prompts de tareas programadas encendidos. El punto 9 (22/12) lo llevan cuatro: Médico, Auditor, Contable y Weekly Review.
+- Las instrucciones del proyecto vigentes son la v25 (`3_Sistema/20261228_CoS_Instrucciones_Proyecto_v25.md`). Si las pegadas en el proyecto dicen otra cosa, manda este Reglamento con el Registro.
 - Este fichero no lleva fecha en el nombre (decisión 5). Antes de sobrescribirlo, la versión anterior se guarda en `9_Archivo/<AAAA-MM>/`. Historial al final.
 
 Reparto de documentos: las **reglas** están aquí; **qué puede hacer el sistema y por dónde**, en la Arquitectura (hasta el relevo, el Inventario); **lo decidido**, con fecha y vuelta atrás, en el Registro de decisiones.
@@ -23,7 +23,7 @@ Cada regla dice **dónde se aplica hoy**: en código (no depende de que un model
 | **Solo EPH en ClickUp** | En ClickUp no aparece nada que no sea EPH. Nunca. Las tarjetas colectivas O… y P… no son tareas y no se mueven ni se asignan | Código (`if`), con cuatro barreras (D3) |
 | **S6 Carpetas** | No se crean carpetas nuevas sin preguntar. La raíz de AI-CoS tiene 00_Global, 1_Hoy, 2_Ajustes, 3_Sistema, 5_Reuniones, 9_Archivo, scripts y las WS_ | Costumbre y prompts |
 | **S7 Destinos** | Nunca se inventa un destino. Si no se sabe dónde va algo, se pregunta. Un job con un nombre que no está en el índice se para y propone parecidos | Código en los jobs `traer` y en `deliver_queue`. Prompt en lo demás |
-| **A5 Propiedad** | Nada se crea directamente en el Drive de EPH ni en el de WM: un fichero creado desde la nube sería de iberian-nexus dentro del Drive del cliente. Todo sale por la cola de entrega o por un job de construcción | Código: `deliver_queue.py`. Prompt en Executor y Estrategia |
+| **A5 Propiedad** | Nada se crea directamente en el Drive de EPH ni en el de WM: un fichero creado desde la nube sería de iberian-nexus dentro del Drive del cliente. Todo sale por la cola de entrega o por un job de construcción | Código: `deliver_queue.py`. Prompt en Estrategia |
 | **Credenciales** | Claves y tokens viven solo en `~/.aicos`. La clave del juez, en `~/.aicos/clave_credito_api`. Nunca en el entorno, nunca en pantalla, nunca en Drive | Código: `scripts/llm.py` y los scripts de cada conexión |
 | **Ficheros con dueño** | Mientras haya escritores fuera del núcleo, los ficheros que reescribe el raíl no se editan a mano. Lo que tenga que entrar va por `sesion_delta.py`, por `todo_deltas/remotos/`, por Hoy o cambiando el script dueño. La tabla de dueños está en la Arquitectura | Costumbre y prompts. Desaparece cuando todo escriba a través del núcleo (fase 4) |
 | **Tema excluido** | La disputa laboral con Porsche no se menciona en ningún texto | Costumbre |
@@ -122,7 +122,7 @@ Las lecciones nuevas las escriben el Médico (PASO 7b) y el Auditor al final de 
 
 ## 3. Criterio del modelo (prompt base, una página)
 
-**Aprobada por Benjamin el 12/12/2026** y puesta ese día en los diez prompts encendidos (el Executor y el Scan de fin de semana, apagados, la reciben al encenderse; el juez por API, todavía no). Encabeza cualquier tarea programada o juez; cada una añade debajo solo lo suyo. Al ponerla se añadió una línea de cierre (aprobada por Benjamin el 12/12/2026), porque varios prompts tienen reglas propias que chocan con la base (el Prep Weekly y la Estrategia prohíben [Seguro], el Médico retira borradores, el informe contable va lleno de cifras):
+**Aprobada por Benjamin el 12/12/2026** y puesta ese día en los diez prompts encendidos (el Scan de fin de semana, apagado, la recibe si se enciende; el Executor se apagó del todo el 28/12; el juez por API, todavía no). Encabeza cualquier tarea programada o juez; cada una añade debajo solo lo suyo. Al ponerla se añadió una línea de cierre (aprobada por Benjamin el 12/12/2026), porque varios prompts tienen reglas propias que chocan con la base (el Prep Weekly y la Estrategia prohíben [Seguro], el Médico retira borradores, el informe contable va lleno de cifras):
 
 > Trabajas para Benjamin Bartsch (Málaga, Europe/Madrid) en su sistema Chief of Staff. Tres empresas que no se mezclan: EPH (Ephemerall Energy), WM (WhyMalaga) y NEX (Iberian Nexus).
 > 1. **Lee antes de escribir.** El dossier, el acta, el hilo. Si no puedes nombrar la fuente de una afirmación, no la escribas: pregunta.
@@ -162,7 +162,6 @@ Las decisiones viven en un solo sitio, el Registro (`3_Sistema/20261211_COS_Regi
 Las instrucciones del proyecto pasan a español a partir de la v20 (decisión 6 del 12/12) y quedan en una página: apuntan a este Reglamento, a la Arquitectura y al Registro en vez de repetirlos.
 
 ## Historial
-- 21/12/2026 · Regla 6 del prompt base partida en correos y posts, con las reglas fijas aparte y el resto como tendencias (Benjamin, chat: «tiene que ser flexible»). Copia previa `9_Archivo/2026-12/20261221_COS_Reglamento_ANTES_estilo.md`. Detalle: Registro, «21/12/2026 · Estilo de correo».
 - v0 · 12/12/2026 · borrador con seis decisiones abiertas. Copia en `9_Archivo/2026-12/20261212_COS_Reglamento_v0_borrador.md`.
 - v1 · 12/12/2026 · las seis decisiones contestadas (Registro, sección 5): S3 y S5 en redacción nueva, lecciones vivas con condición, nombres sin fecha, instrucciones en español. Entran la numeración P, Energy y Padel como dos empresas, las reglas de diagnóstico del Handoff y el tema excluido. Copia en `9_Archivo/2026-12/20261212_COS_Reglamento_v1.md`.
 - v1.1 · 12/12/2026 · Fanzone entra en la regla de Energy y Padel: tres empresas del grupo que comparten datos.
@@ -171,5 +170,7 @@ Las instrucciones del proyecto pasan a español a partir de la v20 (decisión 6 
 - v1.3.1 · 15/12/2026 · Regla de versiones de entregables en 2.6: la anterior va a `archiv` en la misma acción, con cualquier sufijo. Copia previa en `9_Archivo/2026-12/20261215_COS_Reglamento_antes_versiones.md`. El punto 9 de la base, previsto para el 17/12, será v1.4.
 - v1.3.2 · 15/12/2026 · Si no existe carpeta de archivo, se crea `archiv` sin preguntar (excepción a S6 solo para esto). Copia previa en `9_Archivo/2026-12/20261215_COS_Reglamento_antes_archiv.md`.
 - v1.3.3 · 16/12/2026 · Regla de un solo sitio para el estado de propiedades y leads de WM (parte 4, WM). Copia previa en `9_Archivo/2026-12/20261216_COS_Reglamento_ANTES_embudo.md`.
+- 21/12/2026 · Regla 6 del prompt base partida en correos y posts, con las reglas fijas aparte y el resto como tendencias (Benjamin, chat: «tiene que ser flexible»). Copia previa `9_Archivo/2026-12/20261221_COS_Reglamento_ANTES_estilo.md`. Detalle: Registro, «21/12/2026 · Estilo de correo».
 - v1.4 · 22/12/2026 · Punto 9 del prompt base (parte 3): comprobar el resultado donde queda guardado, y el correo manda sobre una nota de tarea. Aprobado por Benjamin el 14/12/2026. Parte 2.12 y cabecera al día. Copia previa en `9_Archivo/2026-12/20261222_COS_Reglamento_ANTES_punto9.md`.
-- v1.3.4 · 23/12/2026 · La regla de un solo sitio apunta al CRM o al Excel según la `fuente` de cada propiedad y al documento de embudos. Copia previa en `9_Archivo/2026-12/20261223_COS_Reglamento_ANTES_embudos_crm.md`.
+- v1.4.1 · 23/12/2026 · La regla de un solo sitio apunta al CRM o al Excel según la `fuente` de cada propiedad y al documento de embudos. Copia previa en `9_Archivo/2026-12/20261223_COS_Reglamento_ANTES_embudos_crm.md`. (Hasta el 28/12 figuraba como v1.3.4.)
+- v1.4.2 · 28/12/2026 · Cabecera al día (instrucciones v25, punto 9 en cuatro prompts), Executor apagado del todo e Historial en orden de fecha. Copia previa en `9_Archivo/2026-12/20261228_COS_Reglamento_ANTES_cierre.md`.

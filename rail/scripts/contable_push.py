@@ -101,6 +101,16 @@ def _estirar_sumas(ws, fila_totales, fila_nueva):
         ws.cell(fila_totales, c, "=SUM(%s%d:%s%d)" % (col1, f1, col2, fila_nueva))
 
 
+def _mismo_valor(actual, esperado):
+    """Huella por tipo (28/12/2026, COS-20261228-S1, L93): numeros como numeros con
+    tolerancia de medio centimo (-36 == -36.0); lo demas, como texto, igual que antes."""
+    def _num(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool)
+    if _num(actual) and _num(esperado):
+        return abs(actual - esperado) < 0.005
+    return str(actual) == str(esperado)
+
+
 def _aplicar(wb, op):
     hoja = op.get("hoja")
     if hoja not in wb.sheetnames:
@@ -141,7 +151,7 @@ def _aplicar(wb, op):
                     "cambio desde que la leiste")
         actual = ws.cell(f, c).value
         esp = op["valor_esperado_actual"]
-        if str(actual) != str(esp):
+        if not _mismo_valor(actual, esp):
             return ("la celda (%s,%s) vale %r y esperabas %r — alguien la cambio, "
                     "no la piso" % (f, c, actual, esp))
         ws.cell(f, c, op.get("valor"))

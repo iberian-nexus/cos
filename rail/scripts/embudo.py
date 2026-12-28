@@ -41,6 +41,7 @@ import os, re, sys, json, shutil, time, hashlib, datetime
 from urllib.parse import quote as _quote
 
 from config import load_config, AICOS_ROOT, log, jornada
+import idioma_wa
 
 CONFIG = os.path.join(AICOS_ROOT, "2_Ajustes", "embudos.json")
 ESTADO = os.path.join(AICOS_ROOT, "WS_WhyMalaga", "embudos_estado.json")
@@ -410,7 +411,9 @@ def paso(c, h, wa_msgs, hoy, prop, cal):
     if hm and not (c["proxima"] and c["proxima"] < hoy):
         minstart = int(hm.group(1)) * 60 + int(hm.group(2))
     if c["proxima"] and (not ultimo or c["proxima"] > ultimo):
-        return dict(base, tipo=tipo_def, due=max(c["proxima"], hoy), minstart=minstart, prio=0 if hm else 2,
+        # 28/12/2026: si la accion dice llamar, es llamada aunque el contacto prefiera WhatsApp
+        tipo_f = "llamada" if re.search(r"\b(llam|call|anruf|telefon)", acc, re.I) else tipo_def
+        return dict(base, tipo=tipo_f, due=max(c["proxima"], hoy), minstart=minstart, prio=0 if hm else 2,
                     motivo="fecha fijada: %s" % (acc[:80] or "sin acción anotada"), clase="manual"), None
 
     # 4) fase 1, propietario
@@ -443,7 +446,37 @@ def _minuscula(t):
     return re.sub(r"^(Hola[^,.]*), (¿?)([A-ZÁÉÍÓÚÑ])", lambda m: m.group(1) + ", " + m.group(2) + m.group(3).lower(), t or "")
 
 
+PLANT = {  # 28/12/2026: plantillas de reserva fuera del espanol (si el juez no da texto valido)
+    "en": {"confirmar_visita": "{hola}, just confirming the visit to {obj}. Does it still suit you?",
+           "post_visita": "{hola}, what did you think of {obj}? Happy to talk whenever suits you.",
+           "revision": "{hola}, are you still interested in {obj}? If not, just tell me and I'll close it.",
+           "ultimo": "{hola}, I don't want to bother you. If {obj} doesn't fit any more, let me know.",
+           "firma": "{hola}, did you have a chance to look at the agreement I sent? If anything needs changing, we'll sort it.",
+           "aviso_propietario": "{hola}, a quick update on {obj}.",
+           "llamada": "{hola}, I tried to call you about {obj}. When's a good time to talk?",
+           "otro": "{hola}, did you have a chance to look at the information on {obj}? If it fits, let's talk."},
+    "de": {"confirmar_visita": "{hola}, ich wollte den Besichtigungstermin für {obj} bestätigen. Passt es Ihnen noch?",
+           "post_visita": "{hola}, wie hat Ihnen {obj} gefallen? Wir können gern jederzeit sprechen.",
+           "revision": "{hola}, sind Sie noch an {obj} interessiert? Wenn nicht, sagen Sie mir kurz Bescheid.",
+           "ultimo": "{hola}, ich möchte nicht stören. Wenn {obj} nicht mehr passt, geben Sie mir bitte kurz Bescheid.",
+           "firma": "{hola}, konnten Sie sich den Auftrag ansehen, den ich Ihnen geschickt habe? Wenn etwas anzupassen ist, klären wir das.",
+           "aviso_propietario": "{hola}, ein kurzes Update zu {obj}.",
+           "llamada": "{hola}, ich habe versucht, Sie wegen {obj} anzurufen. Wann passt es Ihnen?",
+           "otro": "{hola}, konnten Sie sich die Informationen zu {obj} ansehen? Wenn es passt, sprechen wir."},
+}
+
+
 def texto_plantilla(p, c, prop):
+    lang = c.get("idioma") or "es"
+    if lang in PLANT:
+        k = p["clase"]
+        if k in ("respuesta", "propuesta"):
+            return ""
+        nom = c["nombre"].split(" ")[0].title() if c["nombre"] and not c["nombre"].startswith("(") else ""
+        hola = idioma_wa.SALUDO[lang] + (" " + nom if nom else "")
+        obj = prop.get("objeto_" + lang) or prop.get("corto") or prop.get("nombre")  # "objeto" esta en espanol
+        t = PLANT[lang].get(k) or (PLANT[lang]["llamada"] if p["tipo"] == "llamada" else PLANT[lang]["otro"])
+        return t.format(hola=hola, obj=obj)
     return _minuscula(_texto_plantilla(p, c, prop))
 
 
@@ -486,13 +519,14 @@ WhatsApp que Benjamin enviara a mano a un contacto de una propiedad, segun el pa
 entera (Excel y chat) y escribes lo que encaja con lo ultimo que se hablo: si ya le escribio, no repitas lo mismo;
 si ya hablaron, no te presentes. No inventes nada: lo que falte va como [FALTA: ...]. Sin el telefono de Benjamin,
 sin '+ IVA', solo precios publicados. Frases cortas, cercano, directo. Prohibido: "no es X, sino Y", enumeraciones
-de tres, rayas en medio de frase, "con calma", cierres de poster. Sin firma. En el idioma del contacto."""
+de tres, rayas en medio de frase, "con calma", cierres de poster. Sin firma. Escribe en el idioma del campo "idioma" (el que se usa en su chat) y empieza
+por el saludo de ese idioma ("Hola <nombre>,", "Hi <name>,", "Hallo <Name>,")."""
 ESQUEMA_TEXTO = '{"texto": "mensaje de WhatsApp", "guion": "una o dos frases para la llamada", "faltan": ["..."]}'
 
 
 def texto_valido(t):
     """Mismas barreras que Galaxia (galaxia31_llamadas._valida_msg) y sin huecos [FALTA]."""
-    if not t or not (20 <= len(t) <= 520) or not t.startswith("Hola"):
+    if not t or not (20 <= len(t) <= 520) or not idioma_wa.empieza_bien(t):
         return False
     bajo = t.lower()
     return not ("\u2014" in t or "\u2013" in t or "+ iva" in bajo or "con calma" in bajo or "660 588 816" in t
@@ -504,7 +538,8 @@ def texto_juez(p, c, prop, eventos):
         import llm
         if not llm.disponible() or llm.presupuesto_restante() <= 5:
             return None
-        dossier = {"propiedad": prop.get("nombre"), "objeto": prop.get("objeto"), "reglas": prop.get("reglas", []),
+        dossier = {"idioma": idioma_wa.NOMBRE.get(c.get("idioma") or "es"),
+                   "propiedad": prop.get("nombre"), "objeto": prop.get("objeto"), "reglas": prop.get("reglas", []),
                    "rol": p["rol"], "contacto": c["nombre"], "estado": c["estado"], "proxima_accion": c["accion"],
                    "paso": p["motivo"], "tipo": p["tipo"], "ya_hubo_contacto": p["n"] > 0,
                    "conversacion": [{"fecha": e["fecha"].strftime("%d/%m %H:%M"), "quien": e["quien"], "canal": e.get("canal"),
@@ -556,7 +591,7 @@ def eventos_de(c, h, wa_msgs):
 def huella(c, p, eventos):
     ult = eventos[-1] if eventos else {}
     s = json.dumps([c["estado"], c["accion"], str(c["proxima"]), str(c["visita"]), p and p["clase"], p and p["tipo"],
-                    str(ult.get("fecha")), str(ult.get("que"))[:80]], ensure_ascii=False)
+                    str(ult.get("fecha")), str(ult.get("que"))[:80], c.get("idioma") or "es"], ensure_ascii=False)
     return hashlib.sha1(s.encode()).hexdigest()[:12]
 
 
@@ -968,7 +1003,7 @@ def leer_crm(prop, crm=None):
                  tel=p.get("phone"), email=p.get("email"), prefiere=_n(_tags_valor(p.get("tags"), "prefiere")), canal=p.get("source") or "",
                  origen=p.get("source_detail") or "", perfil="", primer=_fecha(p.get("registration_date")),
                  estado=EST_PROP_CRM.get(pnum, "Primer contacto"), estado_crm=p.get("status"), accion="", proxima=None, visita=None,
-                 notas="", rol="propietario", crm_tipo="Property", crm_id=pid)
+                 notas="", rol="propietario", crm_tipo="Property", crm_id=pid, idioma_crm=p.get("language"))
     if pnum == 2:
         owner["accion"] = "aplazado"
     contactos.append(owner)
@@ -986,7 +1021,7 @@ def leer_crm(prop, crm=None):
                               primer=_fecha(o.get("registration_date") or d.get("registration_date")),
                               estado=EST_OPP_CRM.get(num, "Lead"), estado_crm=o.get("status"), accion="", proxima=None,
                               visita=o.get("visit_date"), notas=str(d.get("notes") or "")[:300], rol="cliente",
-                              crm_tipo="Opportunity", crm_id=o["id"], demand_id=o.get("demand")))
+                              crm_tipo="Opportunity", crm_id=o["id"], demand_id=o.get("demand"), idioma_crm=d.get("language")))
         por_registro[o["id"]] = cid
         if o.get("demand"):
             por_registro.setdefault(o["demand"], cid)
@@ -1000,7 +1035,7 @@ def leer_crm(prop, crm=None):
                               canal=d.get("source") or "", origen=d.get("source_detail") or "", perfil=d.get("company") or "",
                               primer=_fecha(d.get("registration_date")), estado="Descartado" if num in (6, 7) else "Lead",
                               estado_crm=d.get("status"), accion="", proxima=None, visita=None, notas=str(d.get("notes") or "")[:300],
-                              rol="cliente", crm_tipo="Demand", crm_id=did, demand_id=did))
+                              rol="cliente", crm_tipo="Demand", crm_id=did, demand_id=did, idioma_crm=d.get("language")))
         por_registro[did] = cid
     # historial
     hist, smids = {}, set()
@@ -1337,8 +1372,21 @@ def run(dry=False, ahora=None):
                 r["saltados"][mot] = r["saltados"].get(mot, 0) + 1
                 continue
             ev = eventos_de(c, h, bloque.get("mensajes"))
+            # 28/12/2026: idioma del chat (manda el WhatsApp; si no hay, el campo del CRM; si no, espanol)
+            msgs = [(m.get("quien"), m.get("texto")) for m in (bloque.get("mensajes") or [])] or \
+                   [(e.get("quien"), e.get("que")) for e in ev if str(e.get("canal")) == "WhatsApp"]
+            c["idioma"] = idioma_wa.detectar(msgs) or idioma_wa.de_crm(c.get("idioma_crm")) or "es"
             p.update(clave=clave, c=c, eventos=ev, huella=huella(c, p, ev))
             pasos.append(p)
+            # 28/12/2026: una llamada o cita con fecha y hora pactadas tiene su propio bloque aunque hoy toque otro paso
+            # (Lucia: «No worries at all» abrió un paso de respuesta y la llamada del 30/12 a las 12:00 se quedo sin bloque)
+            hm = HORA.search(c.get("accion") or "")
+            if p["clase"] != "manual" and hm and c.get("proxima") and c["proxima"] > hoy:
+                tipo_f = "llamada" if re.search(r"\b(llam|call|anruf|telefon)", c["accion"], re.I) else p["tipo"]
+                q = dict(p, id=c["id"] + "#fija", tipo=tipo_f, due=c["proxima"], minstart=int(hm.group(1)) * 60 + int(hm.group(2)),
+                         prio=0, clase="manual", motivo="fecha fijada: %s" % c["accion"][:80])
+                q["huella"] = huella(c, q, ev)
+                pasos.append(q)
 
     # 5) calendario
     dias, d = [], (hoy if _lab(hoy) else _prox_lab(hoy))
@@ -1364,6 +1412,24 @@ def run(dry=False, ahora=None):
                 escribe_cal = False
                 res["calendario"] += "; no escribo"
     propios = [e for e in vivos_ibn if es_propio(e)]
+    # 28/12/2026: si hay una cita pactada (bloque cos_cita de embudo_citas.py) con ese contacto, la cita es el siguiente
+    # contacto: no se planifica nada para el antes ni ese mismo dia (si no, salian dos bloques para la misma llamada)
+    citas = {}
+    for e in vivos_ibn:
+        pv = (e.get("extendedProperties") or {}).get("private") or {}
+        if pv.get("cos_cita") == "1" and pv.get("cos_cita_lead"):
+            d = e.get("start", {}).get("dateTime", "")[:10]
+            citas[pv["cos_cita_lead"]] = max(citas.get(pv["cos_cita_lead"], ""), d)
+    if citas:
+        quedan = []
+        for p in pasos:
+            d = citas.get("%s:%s" % (p["clave"], p["id"].split("#")[0]))
+            if d and p["due"].isoformat() <= d:
+                sal = res["propiedades"].setdefault(p["clave"], props[p["clave"]]["r"]).setdefault("saltados", {})
+                sal["cita pactada"] = sal.get("cita pactada", 0) + 1
+                continue
+            quedan.append(p)
+        pasos = quedan
     por_contacto = {}
     for e in propios:
         pv = e["extendedProperties"]["private"]
@@ -1375,6 +1441,15 @@ def run(dry=False, ahora=None):
     pend = sorted(pasos, key=lambda p: (p["prio"], p["due"], p["clave"], p["id"]))
     plan, usados = [], set()
     for dia in dias:
+        # 28/12/2026: paso con fecha y hora pactadas (p. ej. «llamar a Lucia a las 12:00» el 30/12) va a esa hora ese dia,
+        # aunque el dia este marcado como viaje u ocupado: es un compromiso. Antes se iba al siguiente dia libre (04/01).
+        for p in [p for p in pend if (p["clave"], p["id"]) not in usados and p["clase"] == "manual" and p["minstart"] and p["due"] == dia]:
+            k = (p["clave"], p["id"])
+            e = next((e for e in vivos_ibn if es_propio(e) and e.get("start", {}).get("dateTime", "").startswith(dia.isoformat())
+                      and (e["extendedProperties"]["private"].get("embudo"), e["extendedProperties"]["private"].get("contacto")) == k
+                      and _m(e["start"]["dateTime"][11:16]) == p["minstart"]), None)
+            plan.append((dia, p["minstart"], p["minstart"] + DUR[p["tipo"]], p, e))
+            usados.add(k)
         ventana = jornada(dia, cfg, dispo.get("all_day_events"))
         if not ventana:
             continue
@@ -1432,7 +1507,7 @@ def run(dry=False, ahora=None):
         seco = P["seco"] or not escribe_cal or svc is None
         previo = ((e or {}).get("extendedProperties") or {}).get("private") or {}
         texto, gui = texto_plantilla(p, c, prop), guion(p, c, prop)
-        cache = est.setdefault("textos", {}).get("%s/%s" % (p["clave"], c["id"])) or {}
+        cache = est.setdefault("textos", {}).get("%s/%s" % (p["clave"], p["id"])) or {}
         if cache.get("huella") == p["huella"] and cache.get("texto"):
             texto, gui = cache["texto"], cache.get("guion") or gui
         elif juez and not seco and llamadas_juez < int(conf.get("juez_max_pasada", 4)):
@@ -1440,7 +1515,7 @@ def run(dry=False, ahora=None):
             dato = texto_juez(p, c, prop, p["eventos"])
             if dato:
                 texto, gui = dato["texto"], dato.get("guion") or gui
-                est["textos"]["%s/%s" % (p["clave"], c["id"])] = {"huella": p["huella"], "texto": texto, "guion": gui,
+                est["textos"]["%s/%s" % (p["clave"], p["id"])] = {"huella": p["huella"], "texto": texto, "guion": gui,
                                                                    "ts": ahora.isoformat(timespec="seconds")}
         verbo = "Llamar a" if p["tipo"] == "llamada" else ("Revisar" if p["clase"] == "revision" else "Escribir a")
         titulo = "%s %s %s · %s" % (TITULO, verbo, c["nombre"].split(" ")[0].title() or c["id"], prop.get("corto") or prop["nombre"])
@@ -1453,7 +1528,7 @@ def run(dry=False, ahora=None):
             conservar.add(e["id"])
         if seco:
             continue
-        priv = {MARCA: "1", "embudo": p["clave"], "contacto": c["id"], "tipo": p["tipo"], "huella": p["huella"]}
+        priv = {MARCA: "1", "embudo": p["clave"], "contacto": p["id"], "tipo": p["tipo"], "huella": p["huella"]}
         if e:
             if previo.get("huella") != p["huella"] or e.get("summary") != titulo:
                 svc.events().patch(calendarId=CALENDAR, eventId=e["id"], body={

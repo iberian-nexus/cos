@@ -31,7 +31,9 @@ entrada.json:
    ]}
 """
 import json, os, re, sys, datetime
-# Encargo para el Executor: "EJECUTAR:" o "EJECUTAR (...):" al inicio de siguiente_accion.
+# Encargo de trabajo: "EJECUTAR:" o "EJECUTAR (...):" al inicio de siguiente_accion. Desde el
+# 28/12/2026 (Executor apagado del todo, COS-20261211-S2) lo hace una sesion de chat:
+# needs_impl lo sube en --siguiente y en Hoy («Te toca a ti»).
 _EJECUTAR = re.compile(r"^\s*EJECUTAR\s*(\([^)]*\))?\s*:", re.I)
 try:
     from zoneinfo import ZoneInfo
@@ -188,6 +190,8 @@ def construir(entrada, tasks):
             campos["needs_impl"] = True
             if "estado" not in campos and previo.get("estado") in ("later", "waiting", "review", None):
                 campos["estado"] = "next"
+        elif previo.get("needs_impl") and "siguiente_accion" in campos:
+            campos["needs_impl"] = False   # el chat ya lo trabajo y dejo otro paso
         if "comentario_benjamin" in campos:
             campos["comentario_benjamin"] = _sellar(campos["comentario_benjamin"],
                                                     previo.get("comentario_benjamin"), ahora)
@@ -283,7 +287,7 @@ def siguiente(saltar, n_extra=4):
             dias = (datetime.date.fromisoformat(str(dl)[:10]) - hoy).days
         except Exception:
             dias = None
-        urgente = dias is not None and dias <= 2
+        urgente = (dias is not None and dias <= 2) or bool(t.get("needs_impl"))
         return (0 if urgente else 1, -(t.get("score") or 0), -PRIO_PESO.get(t.get("prioridad"), 1),
                 dias if dias is not None else 999)
     tasks.sort(key=clave)

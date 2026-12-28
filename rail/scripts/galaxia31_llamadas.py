@@ -36,6 +36,7 @@ ESCRITURA
   Solo borra bloques propios (marca o titulo '⏳ 📞' / '⏳ 💬'); nunca eventos ajenos ni los del timebox.
 """
 import os, re, sys, json, datetime
+import idioma_wa
 import html as _html
 from urllib.parse import quote as _quote
 
@@ -314,7 +315,7 @@ SISTEMA_MSG = (
     "en el Excel y el chat de WhatsApp. El mensaje tiene que encajar con lo que ya se hablo: si Benjamin acaba de contestar "
     "sus preguntas o el lead dijo que contestaria, no repitas informacion ni preguntes lo que ya sabes. Si el paso es una "
     "llamada, el texto es el WhatsApp que se manda si no contesta (breve; pide cuando llamar o ofrece una hora). Si el paso "
-    "es un mensaje, es el seguimiento. Espanol de Espana, tuteo, de una a tres frases cortas, cercano, empieza por 'Hola <nombre>,'. "
+    "es un mensaje, es el seguimiento. En el idioma en que se habla en su chat de WhatsApp (sin chat, espanol de Espana); en espanol, tuteo. De una a tres frases cortas, cercano, empieza por el saludo de ese idioma ('Hola <nombre>,', 'Hi <name>,', 'Hallo <Name>,'). "
     "Sin guiones en medio de frase, sin 'con calma', sin enumeraciones de tres, sin 'no es X, sino Y', sin cierres de cartel. "
     "Nunca suena a ultimatum: jamas escribas 'una ultima vez', 'ultimo mensaje', 'no te escribo mas' ni nada parecido, tampoco en el cuarto o quinto toque; "
     "se retoma con una pregunta ligera y se deja la puerta abierta. "
@@ -358,7 +359,7 @@ def _dossier_msg(p, l, h, wl):
 
 
 def _valida_msg(t, chat_txt):
-    if not t or not (20 <= len(t) <= 520) or not t.startswith("Hola"):
+    if not t or not (20 <= len(t) <= 520) or not idioma_wa.empieza_bien(t):  # 28/12/2026: tambien Hi/Hallo (leads en ingles o aleman)
         return False
     bajo = t.lower()
     if "\u2014" in t or "\u2013" in t or "+ iva" in bajo or "con calma" in bajo or "660 588 816" in t or "660588816" in t:
