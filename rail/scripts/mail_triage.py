@@ -42,6 +42,16 @@ POR QUE EXISTE (y por que NO es "un LLM que contesta correos"):
     · Reuniones: se ofrecen ventanas enteras (>= 30 min) para que el otro
       elija dentro; la reunion dura 60 min por defecto, 30 si procede.
 
+  CAMBIO 29/12/2026 (Benjamin, chat «borradores que no uso»):
+    · Un hilo se juzga UNA vez por mensaje nuevo. Antes, con dos mensajes del mismo hilo en el
+      digest, cada uno pisaba la marca del otro y se rejuzgaban en cada pasada (~90 % de las
+      llamadas de correo de diciembre). Ahora: solo el ultimo del hilo, y "vistos" en el estado.
+    · El juez ve Para y Cc y decide primero A QUIEN LE TOCA. Si le toca a otro, no hay borrador.
+    · Un borrador que Benjamin borra queda descartado: no se rehace para el mismo correo, y si
+      llega otro mensaje el juez sabe que aquel lo descarto.
+    · El aprendizaje ya no se pierde cuando el hilo se vuelve a juzgar ("previos" en el estado),
+      no se atasca en los 6 mas viejos, y mide cuanto se parece lo enviado al borrador.
+
 LO QUE ESTA ETAPA NO HACE, NUNCA:
   · Enviar. Solo crea borradores (S1). El borrador nace con una linea de aviso
     arriba del todo que hay que borrar a mano para poder mandarlo: borrar esa
@@ -49,7 +59,7 @@ LO QUE ESTA ETAPA NO HACE, NUNCA:
   · Cruzar buzones (S4): el borrador vive en la cuenta donde entro el correo.
   · Tocar etiquetas, archivar o responder a listas de distribucion.
 """
-import base64, json, os, re, datetime, unicodedata
+import base64, difflib, json, os, re, datetime, unicodedata
 from email.mime.text import MIMEText
 
 from config import load_config, AICOS_ROOT, log, jornada, almuerzo
@@ -198,11 +208,15 @@ def _dias(cadena):
         return 999
 
 
+_EPOCA = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+
+
 def _momento(cadena):
     """Fecha RFC 2822 -> datetime con zona, o None."""
     try:
         from email.utils import parsedate_to_datetime
-        return parsedate_to_datetime(cadena)
+        d = parsedate_to_datetime(cadena)
+        return d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)   # "-0000" venia sin zona
     except Exception:
         return None
 
@@ -408,6 +422,133 @@ def _correos_previos(interlocutor, thread_id):
 
 # 08/12/2026 (Medico): el borrador iba solo al remitente y se avisaba arriba.
 # 15/12/2026 (Benjamin): responde A TODOS los del ultimo entrante (borrador_mime.responder_a_todos).
+# 29/12/2026: lo que un hilo recuerda entre juicios.
+RES_BORRADOR = ("borrador", "borrador_con_huecos")
+VISTOS = {}          # thread_id -> ids de los mensajes leidos en _hilo en esta pasada
+MAX_VISTOS, MAX_PREVIOS = 60, 5
+_CAMPOS_PREVIO = ("ws", "asunto", "de", "cuando", "resultado", "draft_id", "texto", "faltan")
+
+
+def _ahora_iso():
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+def _marcar_vistos(e, tid):
+    e["vistos"] = sorted(set(e.get("vistos") or []) | set(VISTOS.get(tid) or [])
+                         | ({e["ultimo_msg"]} if e.get("ultimo_msg") else set()))[-MAX_VISTOS:]
+
+
+def _sellar(estado, tid, nuevo, visto=True):
+    """Unico sitio que reemplaza la entrada de un hilo. Conserva los mensajes ya juzgados, el
+    ultimo descarte y los borradores anteriores que aun no se han comparado con lo enviado."""
+    prev = estado.get(tid) or {}
+    previos = list(prev.get("previos") or [])
+    if prev.get("resultado") in RES_BORRADOR and not prev.get("aprendido"):
+        previos.append(dict({k: prev.get(k) for k in _CAMPOS_PREVIO}, hasta=nuevo.get("cuando")))
+    if previos:
+        nuevo["previos"] = previos[-MAX_PREVIOS:]
+    if prev.get("descartado") and "descartado" not in nuevo:
+        nuevo["descartado"] = prev["descartado"]
+    if prev.get("vistos"):
+        nuevo["vistos"] = prev["vistos"]
+    if visto:
+        _marcar_vistos(nuevo, tid)
+    estado[tid] = nuevo
+
+
+def _ya_juzgado(prev, m):
+    """El mensaje ya entro en un juicio de este hilo (el juez lee el hilo entero)."""
+    if not prev:
+        return False
+    if prev.get("ultimo_msg") == m.get("id") or m.get("id") in (prev.get("vistos") or []):
+        return True
+    if "vistos" in prev or prev.get("resultado") == "en_cola_scan":
+        return False
+    # entradas de antes del 29/12/2026, sin "vistos": cuenta lo recibido antes del juicio
+    try:
+        return _momento(m.get("date")) <= datetime.datetime.fromisoformat(prev["cuando"]).astimezone()
+    except Exception:
+        return False
+
+
+def _registro_borradores():
+    try:
+        with open(os.path.join(GLOBAL, "borradores_cos.json"), encoding="utf-8") as f:
+            return json.load(f).get("borradores") or {}
+    except Exception:
+        return {}
+
+
+def _escribio_despues(mensajes, cuando):
+    try:
+        t0 = datetime.datetime.fromisoformat(cuando).astimezone()
+    except Exception:
+        return True                      # sin fecha no se afirma un descarte
+    for x in mensajes:
+        t = _momento(x.get("fecha"))
+        if x.get("mio") and (t is None or t.tzinfo is None or t > t0):
+            return True
+    return False
+
+
+def _mirar_descarte(svc, prev, mensajes):
+    """Si el ultimo borrador del CoS en el hilo ya no existe y Benjamin no ha escrito despues, lo
+    borro el: queda descartado. Los que retira el propio CoS (estado «retirado») no cuentan."""
+    if not prev or prev.get("resultado") not in RES_BORRADOR or prev.get("aprendido") or not prev.get("draft_id"):
+        return
+    if (_registro_borradores().get(prev["draft_id"]) or {}).get("estado") == "retirado":
+        return
+    if _escribio_despues(mensajes, prev.get("cuando")):
+        return
+    try:
+        if __import__("borradores_cos").leer_borrador(svc, prev["draft_id"]) is not None:
+            return
+    except Exception as e:
+        log("mail_triage: no pude comprobar el borrador %s (%s)" % (prev["draft_id"], e))
+        return
+    _apuntar_descarte(prev)
+
+
+def _apuntar_descarte(e):
+    e["descartado"] = {"cuando": _ahora_iso(), "borrador_de": e.get("cuando"),
+                       "texto": (e.get("texto") or "")[:1200]}
+    e["aprendido"] = "descartado"
+    e.pop("texto", None)
+    _guardar_aprendido([{"fecha": datetime.date.today().isoformat(), "ws": e.get("ws"),
+                         "thread_id": e.get("tid"), "interlocutor": _correo_de(e.get("de") or ""),
+                         "asunto": e.get("asunto"), "fuente": "borrador del %s borrado sin enviar" % str(e.get("cuando"))[:10],
+                         "tipo": "descartado", "texto": e.get("asunto") or ""}])
+
+
+def _guardar_aprendido(lineas):
+    if lineas:
+        with open(APRENDIZAJE, "a", encoding="utf-8") as f:
+            for n in lineas:
+                f.write(json.dumps(n, ensure_ascii=False) + "\n")
+
+
+def _parecido(a, b):
+    """0 a 1: cuanto del borrador llego al correo enviado (por palabras, en orden)."""
+    pa, pb = re.findall(r"\w+", (a or "").lower()), re.findall(r"\w+", (b or "").lower())
+    return round(difflib.SequenceMatcher(None, pa, pb, autojunk=False).ratio(), 2) if pa and pb else 0.0
+
+
+_DOMINIOS_CASA = ("ephemerallgroup.com", "whymalaga.com", "iberian-nexus.com")
+
+
+def _papel(hh, mias):
+    """Donde va Benjamin en el ultimo entrante y quien mas lo recibio."""
+    def dirs(n):
+        return [d.strip().lower() for _, d in _eu.getaddresses([_header(hh or [], n)]) if "@" in (d or "")]
+    para, cc = dirs("To"), dirs("Cc")
+    donde = ("Para" if any(d in mias for d in para) else "Cc" if any(d in mias for d in cc)
+             else "ni en Para ni en Cc (alias, lista o copia oculta)")
+    otros = [d for d in para + cc if d not in mias]
+    return {"benjamin_va_en": donde, "otros_en_para": [d for d in para if d not in mias][:10],
+            "otros_en_cc": [d for d in cc if d not in mias][:10],
+            "companeros_que_lo_recibieron": [d for d in otros if d.split("@")[-1] in _DOMINIOS_CASA][:10]}
+
+
 _OTROS = {}   # thread_id -> direcciones del ultimo entrante que no son el remitente ni tu
 _CAB_ENTRANTE = {}   # thread_id -> cabeceras del ultimo entrante (para responder a todos)
 
@@ -428,6 +569,8 @@ def _hilo(svc, thread_id, mi_correo):
     message_id_del_ultimo_entrante)."""
     th = ejecutar(svc.users().threads().get(userId="me", id=thread_id, format="full"), "mail_triage")
     mensajes, ultimo_mio, mid, ref = [], False, "", ""
+    VISTOS[thread_id] = [m.get("id") for m in th.get("messages", [])
+                         if m.get("id") and "DRAFT" not in (m.get("labelIds") or [])]
     for m in th.get("messages", []):
         hh = m.get("payload", {}).get("headers", [])
         de = _header(hh, "From")
@@ -442,7 +585,8 @@ def _hilo(svc, thread_id, mi_correo):
         if len(texto) > CHARS_HILO:   # 07/12/2026 (Medico): el corte se dice, no es del correo
             texto = texto[:CHARS_HILO] + ("\n[... recortado por el CoS; a Benjamin le llego "
                                           "entero: no pidas que lo reenvien]")
-        mensajes.append({"de": de, "fecha": _header(hh, "Date"),
+        mensajes.append({"de": de, "para": _header(hh, "To")[:300], "cc": _header(hh, "Cc")[:300],
+                         "fecha": _header(hh, "Date"),
                          "mio": mio, "texto": texto})
         ultimo_mio = mio
         if not mio:
@@ -692,8 +836,9 @@ def _leer_aprendizaje():
 
 
 def _aprendizaje_para(filas, ws, interlocutor, terminos):
-    """Reglas de estilo del ws (las 12 mas recientes, sin repetir) y hechos que
-    tocan a este interlocutor o a su entidad (los 10 mas recientes)."""
+    """Correcciones de estilo que Benjamin hizo a borradores para ESTA persona (las 5 mas
+    recientes; 29/12/2026, las del ws entero se contradecian) y hechos que tocan a este
+    interlocutor o a su entidad (los 10 mas recientes)."""
     agujas = [t for t in {_norm(x) for x in terminos if x} if len(t) >= 4]
     estilo, hechos, vistos = [], [], set()
     for f in reversed(filas):
@@ -702,7 +847,8 @@ def _aprendizaje_para(filas, ws, interlocutor, terminos):
         txt = (f.get("texto") or "").strip()
         if not txt or _norm(txt) in vistos:
             continue
-        if f.get("tipo") == "estilo" and len(estilo) < 12:
+        if (f.get("tipo") == "estilo" and len(estilo) < 5 and interlocutor
+                and interlocutor in (f.get("interlocutor") or "").lower()):
             estilo.append(txt)
             vistos.add(_norm(txt))
         elif f.get("tipo") in ("hecho", "hueco") and len(hechos) < 10:
@@ -740,47 +886,73 @@ ESQUEMA_APRENDER = """{
 }"""
 
 
-def _aprender_de_enviados(svc, ws, mi, estado):
-    """Para cada hilo con borrador del CoS en este ws: si Benjamin ya envio su
-    respuesta, comparar y guardar lo aprendido. Devuelve cuantos aprendio."""
+def _descartes_con(filas, ws, interlocutor):
+    return [f.get("asunto") for f in filas if f.get("tipo") == "descartado" and f.get("ws") == ws
+            and interlocutor and interlocutor == (f.get("interlocutor") or "").lower()][-5:]
+
+
+def _aprender_de_enviados(svc, ws, mi, estado, ultimo_envio):
+    """Para cada borrador del CoS en este ws: si Benjamin ya envio su respuesta, comparar y
+    guardar lo aprendido. Devuelve cuantos aprendio.
+    29/12/2026: mira tambien los borradores anteriores del hilo ("previos") y solo abre en Gmail
+    los hilos donde el digest ve un envio posterior (`ultimo_envio`). Antes leia siempre los 6 mas
+    viejos, casi siempre sin envio, y los nuevos esperaban dias."""
     hoy = datetime.date.today()
-    pendientes = [(tid, e) for tid, e in estado.items()
-                  if e.get("ws") == ws and not e.get("aprendido")
-                  and e.get("resultado") in ("borrador", "borrador_con_huecos")]
+    registro = _registro_borradores()
+    pendientes = []
+    for tid, e in estado.items():
+        if e.get("ws") != ws:
+            continue
+        for x in list(e.get("previos") or []) + [e]:
+            if not x.get("aprendido") and x.get("resultado") in RES_BORRADOR:
+                pendientes.append((tid, x))
     pendientes.sort(key=lambda x: x[1].get("cuando", ""))
-    hechos_n, nuevas = 0, []
-    for tid, e in pendientes[:MAX_APRENDER]:
-        if JUEZ == "api" and llm.presupuesto_restante() <= 5:
+    hechos_n, nuevas, leidos = 0, [], {}
+    for tid, e in pendientes:
+        if hechos_n >= MAX_APRENDER or (JUEZ == "api" and llm.presupuesto_restante() <= 5):
             break
         try:
             desde = datetime.datetime.fromisoformat(e.get("cuando", ""))
+            hasta = datetime.datetime.fromisoformat(e["hasta"]) if e.get("hasta") else None
         except Exception:
             e["aprendido"] = "sin_fecha"
             continue
-        try:
-            th = ejecutar(svc.users().threads().get(userId="me", id=tid, format="full"), "mail_triage")
-        except Exception as ex:
-            log("mail_triage aprender: no pude leer %s (%s)" % (tid, ex))
-            continue
         enviado = None
-        for m in th.get("messages", []):
-            if "DRAFT" in (m.get("labelIds") or []):
-                continue
-            hh = m.get("payload", {}).get("headers", [])
-            if mi.lower() not in _header(hh, "From").lower():
-                continue
-            cuando = datetime.datetime.fromtimestamp(int(m.get("internalDate", 0)) / 1000)
-            if cuando > desde:
-                enviado = (cuando, _texto_enviado(m))
-                break
+        env = ultimo_envio.get(tid)
+        # desaparecido de Gmail: se lee el hilo una vez para saber si lo envio o lo borro
+        fuera = (registro.get(e.get("draft_id")) or {}).get("estado") == "desaparecido"
+        if fuera or (env and env > desde.astimezone()):
+            if tid not in leidos:
+                try:
+                    leidos[tid] = ejecutar(svc.users().threads().get(userId="me", id=tid, format="full"), "mail_triage")
+                except Exception as ex:
+                    log("mail_triage aprender: no pude leer %s (%s)" % (tid, ex))
+                    continue
+            for m in leidos[tid].get("messages", []):
+                if "DRAFT" in (m.get("labelIds") or []):
+                    continue
+                hh = m.get("payload", {}).get("headers", [])
+                if mi.lower() not in _header(hh, "From").lower():
+                    continue
+                cuando = datetime.datetime.fromtimestamp(int(m.get("internalDate", 0)) / 1000)
+                if cuando > desde and (hasta is None or cuando < hasta):
+                    enviado = (cuando, _texto_enviado(m))
+                    break
         if not enviado:
-            if (hoy - desde.date()).days > DIAS_APRENDER:
+            if fuera:
+                e["tid"] = tid
+                _apuntar_descarte(e)
+                e.pop("tid", None)
+                estado[tid].setdefault("descartado", e["descartado"])
+            elif hasta is not None or (hoy - desde.date()).days > DIAS_APRENDER:
                 e["aprendido"] = "sin_envio"
                 e.pop("texto", None)
             continue
         if JUEZ == "scan":
             dato = APRENDIDOS.get(tid)
             if dato is None:
+                if tid in COLA["aprender"]:
+                    continue
                 COLA["aprender"][tid] = {"thread_id": tid, "ws": ws,
                                          "borrador_cos": e.get("texto"), "faltaban": e.get("faltan") or [],
                                          "enviado_por_benjamin": enviado[1][:4000],
@@ -803,6 +975,10 @@ def _aprender_de_enviados(svc, ws, mi, estado):
         base = {"fecha": hoy.isoformat(), "ws": ws, "thread_id": tid,
                 "interlocutor": _correo_de(e.get("de") or ""), "asunto": e.get("asunto"),
                 "fuente": fuente}
+        if e.get("texto"):
+            par = _parecido(e["texto"], enviado[1])
+            nuevas.append(dict(base, tipo="medida", texto="parecido %.2f" % par, parecido=par,
+                               con_huecos=bool(e.get("faltan"))))
         for h in dato.get("hechos") or []:
             if isinstance(h, dict) and str(h.get("hecho", "")).strip():
                 nuevas.append(dict(base, tipo="hecho", texto=str(h["hecho"]).strip(),
@@ -817,22 +993,41 @@ def _aprender_de_enviados(svc, ws, mi, estado):
         e["aprendido"] = hoy.isoformat()
         e.pop("texto", None)                 # ya no hace falta: el fichero no crece
         hechos_n += 1
-    if nuevas:
-        with open(APRENDIZAJE, "a", encoding="utf-8") as f:
-            for n in nuevas:
-                f.write(json.dumps(n, ensure_ascii=False) + "\n")
+    for e in estado.values():            # lo ya comparado no se guarda dos veces
+        if e.get("previos"):
+            e["previos"] = [x for x in e["previos"] if not x.get("aprendido")]
+            if not e["previos"]:
+                e.pop("previos")
+    _guardar_aprendido(nuevas)
     return hechos_n, len(nuevas)
 
 
 # ------------------------------------------------------------------ el juicio
-SISTEMA = """Eres el Chief of Staff de Benjamin Bartsch. Tu tarea aqui es
-proponerle la respuesta a un correo. Benjamin revisa SIEMPRE antes de enviar:
-un borrador imperfecto le sirve, una tarea de "responder a X" no.
+SISTEMA = """Eres el Chief of Staff de Benjamin Bartsch. Tu tarea aqui es decidir si
+un correo le toca contestarlo a EL y, solo entonces, proponerle la respuesta. Benjamin
+revisa SIEMPRE antes de enviar.
 
-1) Decide si el correo pide respuesta de Benjamin. Recibos, notificaciones,
-   boletines, avisos automaticos o correos donde solo esta en copia sin que se
-   le pida nada -> "requiere_respuesta": false y no redactes nada.
-2) Si pide respuesta, REDACTA SIEMPRE un borrador, tengas o no todo el material.
+1) PRIMERO decide "a_quien_toca", mirando "papel_de_benjamin", el Para y el Cc de cada
+   mensaje, a quien saluda el texto y quien ha llevado el hilo hasta ahora:
+   - "benjamin": le preguntan, le piden o le esperan algo a el (por su nombre, o es el
+     unico destinatario, o es quien lleva el tema en el hilo).
+   - "otro": la peticion va para otra persona (se dirige a ella, o es ella quien ha
+     contestado en el hilo y sigue el asunto), aunque Benjamin este en Para o en Cc. Estar
+     en el correo no lo convierte en suyo. Si va en Cc, es "otro" salvo que el ultimo
+     mensaje le pida algo a el por su nombre.
+   - "nadie": recibos, notificaciones, avisos automaticos, boletines, felicitaciones o
+     agradecimientos que cierran el tema, informacion que nadie espera que conteste. Un
+     correo largo de un companero que informa y no pregunta nada concreto es "nadie".
+   Si el correo pregunta a Benjamin y a otro a la vez, y no hay senal de que el otro lo
+   lleve, es "benjamin". En "por_que" di en que te basas.
+   Con "otro" o "nadie": "requiere_respuesta": false y no redactes nada.
+2) Si le toca a Benjamin y hace falta respuesta, redacta el borrador, tengas o no todo el
+   material.
+- "borrador_que_descarto" es un borrador tuyo anterior en este hilo que Benjamin borro sin
+  enviar: no quiso mandar eso. No lo repitas ni lo reformules. Solo redacta si el ultimo
+  mensaje le pide a Benjamin algo nuevo; si no, "nadie".
+- "borradores_que_descarto_con_esta_persona" son asuntos de otros borradores que borro. Es
+  una pista de que con esa persona suele contestar por otra via, no una prohibicion.
 
 Reglas innegociables:
 - No inventes NADA. Ni cifras, ni nombres, ni compromisos, ni fechas, ni
@@ -862,6 +1057,8 @@ Reglas innegociables:
   escribio el a mano. Imita su tono, su largo, su saludo y su despedida. Las
   tendencias son orientacion y no prohibiciones: si una formula que el no suele
   usar encaja en este correo, vale.
+- "correcciones_para_esta_persona", si viene, es lo que Benjamin cambio en borradores tuyos
+  anteriores a esta misma persona. Aplicalo si encaja en este correo.
 - "hechos_aprendidos" son hechos y decisiones que Benjamin puso en correos que
   ya envio. Usalos (rellenan huecos que antes eran [FALTA]) y citalos en
   fuentes como "correo enviado <fecha>". Si contradicen el hilo actual, manda
@@ -885,6 +1082,7 @@ Reglas innegociables:
 """
 
 ESQUEMA = """{
+ "a_quien_toca": "benjamin|otro|nadie",
  "requiere_respuesta": true|false,
  "suficiente": true|false,
  "por_que": "una frase",
@@ -984,7 +1182,7 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
             ultimo_envio[tid] = t
 
     # --- prefiltro barato: ni una llamada al modelo hasta aqui
-    candidatos = []
+    elegibles = {}      # 29/12/2026: un solo mensaje por hilo, el mas reciente
     for m in digest.get("messages", []):
         if NO_RESPONDER.search(m.get("from", "")):
             continue
@@ -1004,6 +1202,12 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
         rec = _momento(m.get("date"))
         if env and rec and env >= rec:                # ya respondio el mismo, despues
             continue
+        otro = elegibles.get(m.get("thread_id"))
+        if otro and (_momento(otro.get("date")) or _EPOCA) >= (rec or _EPOCA):
+            continue
+        elegibles[m.get("thread_id")] = m
+    candidatos = []
+    for m in elegibles.values():
         prev = estado.get(m.get("thread_id"))
         if (prev and prev.get("ultimo_msg") == m.get("id")
                 and prev.get("resultado") == "en_cola_scan"):
@@ -1012,7 +1216,7 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
                 continue                               # sigue esperando al Scan
             candidatos.append(m)                       # con veredicto, o dossier perdido: se rehace
             continue
-        if prev and prev.get("ultimo_msg") == m.get("id"):
+        if _ya_juzgado(prev, m):
             # Ya juzgado y nada nuevo en el hilo. EXCEPCION: si se juzgo en
             # simulacro y ya estamos en real, hay que volver a juzgarlo — si no,
             # el dia que Benjamin active la etapa, los correos que el simulacro
@@ -1033,7 +1237,7 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
     try:
         # 02/12/2026: aprender relee hilos enteros en Gmail; solo en las pasadas completas.
         n_hilos, n_lineas = (0, 0) if os.environ.get("AICOS_PASADA") == "ligera" else \
-            _aprender_de_enviados(svc, ws, mi, estado)
+            _aprender_de_enviados(svc, ws, mi, estado, ultimo_envio)
         if n_hilos:
             informe.append({"ws": ws, "asunto": "%d hilo(s) enviados comparados" % n_hilos,
                             "de": "", "resultado": "aprendido",
@@ -1055,11 +1259,22 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
         except Exception as e:
             log("mail_triage: no pude leer el hilo %s (%s)" % (m.get("thread_id"), e))
             continue
+        prev = estado.get(m["thread_id"]) or {}
         if ultimo_mio:                                  # el ultimo que hablo fue el
-            estado[m["thread_id"]] = {"ultimo_msg": m["id"], "resultado": "ya respondido",
-                                      "ws": ws, "asunto": m.get("subject"), "de": m.get("from"),
-                                      "cuando": datetime.datetime.now().isoformat(timespec="seconds")}
+            if prev.get("resultado") in RES_BORRADOR:
+                # 29/12/2026: no pisar la entrada con borrador, o se pierde lo que hay que aprender
+                prev["ultimo_msg"] = m["id"]
+                _marcar_vistos(prev, m["thread_id"])
+            else:
+                _sellar(estado, m["thread_id"],
+                        {"ultimo_msg": m["id"], "resultado": "ya respondido",
+                         "ws": ws, "asunto": m.get("subject"), "de": m.get("from"),
+                         "cuando": _ahora_iso()})
             continue
+        if not simulacro:
+            prev["tid"] = m["thread_id"]
+            _mirar_descarte(svc, prev, mensajes)
+            prev.pop("tid", None)
 
         veredicto = VEREDICTOS.get((m["thread_id"], m["id"])) if JUEZ == "scan" else None
         ent = _entidad_del_correo(m.get("from", ""), m.get("subject", ""), entidades, ws)
@@ -1078,7 +1293,15 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
             "correos_previos": _correos_previos(_correo_de(m.get("from", "")), m["thread_id"]),
             "whatsapp_con_interlocutor": _whatsapp_con(ws, terminos),
             "disponibilidad": huecos,
+            "papel_de_benjamin": _papel(_CAB_ENTRANTE.get(m["thread_id"]),
+                                        borrador_mime.mis_direcciones(svc, extra=[mi])),
         }
+        desc = prev.get("descartado")
+        if desc and not _escribio_despues(mensajes, desc.get("borrador_de")):
+            dossier["borrador_que_descarto"] = {"fecha": str(desc.get("borrador_de"))[:10], "texto": desc.get("texto")}
+        otros_desc = _descartes_con(aprendido, ws, _correo_de(m.get("from", "")))
+        if otros_desc:
+            dossier["borradores_que_descarto_con_esta_persona"] = otros_desc
         zona = _zona_contacto(m.get("from", ""), m.get("date", ""))
         if zona and not zona.get("misma_hora_que_madrid", True):
             dossier["zona_horaria_contacto"] = zona
@@ -1090,14 +1313,17 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
         dossier["como_escribe_benjamin"] = dict(
             estilo_correo.para_dossier(aj=AJ_ESTILO),
             correos_que_envio=_ejemplos_enviados(svc, _correo_de(m.get("from", "")), cache_enviados))
+        if estilo:
+            dossier["como_escribe_benjamin"]["correcciones_para_esta_persona"] = estilo
         dossier["hechos_aprendidos"] = hechos_ap
         if JUEZ == "scan":
             if veredicto is None:
                 COLA["juicios"][m["thread_id"]] = {"thread_id": m["thread_id"], "msg_id": m["id"],
                                                    "cuenta": key, "ws": ws, "dossier": dossier}
-                estado[m["thread_id"]] = {"ultimo_msg": m["id"], "resultado": "en_cola_scan",
-                                          "ws": ws, "asunto": m.get("subject"), "de": m.get("from"),
-                                          "cuando": datetime.datetime.now().isoformat(timespec="seconds")}
+                _sellar(estado, m["thread_id"],
+                        {"ultimo_msg": m["id"], "resultado": "en_cola_scan",
+                         "ws": ws, "asunto": m.get("subject"), "de": m.get("from"),
+                         "cuando": _ahora_iso()}, visto=False)
                 informe.append({"ws": ws, "asunto": m.get("subject"), "de": m.get("from"),
                                 "resultado": "en cola scan", "detalle": "lo juzga el próximo Scan (09/13/17)"})
                 hechos += 1
@@ -1123,16 +1349,18 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
                 "asunto": m.get("subject"), "de": m.get("from")}
 
         # Correos que no piden nada: ni borrador ni tarea. Solo queda anotado.
-        if dato.get("requiere_respuesta") is False:
-            res = ("simulacro " if simulacro else "") + "no requiere respuesta"
-            estado[m["thread_id"]] = dict(base, resultado=res.replace(" ", "_"),
-                                          detalle=(dato.get("por_que") or "")[:200])
+        toca = str(dato.get("a_quien_toca") or "").strip().lower()
+        if dato.get("requiere_respuesta") is False or toca in ("otro", "nadie"):
+            res = ("simulacro " if simulacro else "") + (
+                "le toca a otro" if toca == "otro" else "no requiere respuesta")
+            _sellar(estado, m["thread_id"], dict(base, resultado=res.replace(" ", "_"),
+                                                 detalle=(dato.get("por_que") or "")[:200]))
             continue
         if not borrador:
             # El modelo no ha redactado pese a la instruccion. No se abre tarea
             # (decision 23/09): se anota y se reintenta solo si llega algo nuevo.
-            estado[m["thread_id"]] = dict(base, resultado="sin_borrador",
-                                          detalle=(dato.get("por_que") or motivo or "")[:200])
+            _sellar(estado, m["thread_id"], dict(base, resultado="sin_borrador",
+                                                 detalle=(dato.get("por_que") or motivo or "")[:200]))
             continue
 
         # La regla de Endesa, en codigo: el borrador solo va "limpio" si el
@@ -1149,10 +1377,10 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
         tipo = "borrador" if completo else "borrador con huecos"
 
         if simulacro:
-            estado[m["thread_id"]] = dict(base, resultado="simulacro_" + tipo.replace(" ", "_"),
+            _sellar(estado, m["thread_id"], dict(base, resultado="simulacro_" + tipo.replace(" ", "_"),
                                           confianza=conf,
                                           detalle=("falta: %s · " % "; ".join(huecos_txt) if huecos_txt else "")
-                                          + "fuentes: %s" % ("; ".join(fuentes)[:200] or "—"))
+                                          + "fuentes: %s" % ("; ".join(fuentes)[:200] or "—")))
             informe.append({"ws": ws, "asunto": m.get("subject"), "de": m.get("from"),
                             "thread_id": m["thread_id"],
                             "resultado": "simulacro " + tipo, "confianza": conf,
@@ -1175,11 +1403,11 @@ def _procesar_cuenta(cfg, key, acct, estado, entidades, informe, simulacro):
             continue
         # 13/11/2026: huella para la limpieza nocturna de borradores (borradores_cos.py)
         __import__("borradores_cos").registrar(svc, key, d, "mail_triage", None)
-        estado[m["thread_id"]] = dict(base, resultado=tipo.replace(" ", "_"),
+        _sellar(estado, m["thread_id"], dict(base, resultado=tipo.replace(" ", "_"),
                                       draft_id=d.get("id"), confianza=conf,
                                       texto=borrador[:3000], faltan=huecos_txt,
                                       detalle=("falta: %s · " % "; ".join(huecos_txt)[:200] if huecos_txt else "")
-                                      + "fuentes: %s" % ("; ".join(fuentes)[:200] or "—"))
+                                      + "fuentes: %s" % ("; ".join(fuentes)[:200] or "—")))
     return hechos
 
 
@@ -1189,6 +1417,7 @@ QUE_SIGNIFICA = {
     "borrador con huecos": "Hay borrador en Gmail con [FALTA: ...]. Completa, borra el aviso y envia.",
     "sin borrador": "El modelo no redacto. Se reintenta si llega algo nuevo al hilo.",
     "no requiere respuesta": "No pide nada de Benjamin. Ni borrador ni tarea.",
+    "le toca a otro": "La peticion es para otra persona del correo. Sin borrador. Si no estas de acuerdo, dilo en el chat.",
     "ya respondido": "El ultimo mensaje del hilo (o un borrador) es tuyo.",
     "aprendido": "Comparado lo que enviaste con el borrador del CoS; lo aprendido se usa desde ya.",
     "no juzgado": "No se pudo consultar al modelo. Se reintenta en la siguiente pasada.",
@@ -1202,7 +1431,7 @@ QUE_SIGNIFICA = {
 }
 ORDEN = ["borrador", "borrador con huecos", "en cola scan", "simulacro borrador", "simulacro borrador con huecos",
          "borrador fallido", "sin borrador", "no juzgado", "aplazado", "simulacro tarea",
-         "no requiere respuesta", "simulacro no requiere respuesta", "ya respondido", "aprendido"]
+         "le toca a otro", "no requiere respuesta", "simulacro no requiere respuesta", "ya respondido", "aprendido"]
 
 
 def _filas_del_dia(informe, estado):

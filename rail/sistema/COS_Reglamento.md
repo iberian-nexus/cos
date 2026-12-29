@@ -1,6 +1,6 @@
 # Reglamento del AI-CoS
 
-**v1.4.2 · 28/12/2026.** Rige desde el 12/12/2026. Las seis decisiones que esperaba el borrador las contestó Benjamin por voz el 12/12; su respuesta literal está en el Registro de decisiones, sección 5.
+**v1.4.3 · 29/12/2026.** Rige desde el 12/12/2026. Las seis decisiones que esperaba el borrador las contestó Benjamin por voz el 12/12; su respuesta literal está en el Registro de decisiones, sección 5.
 - La parte 3 (prompt base) la aprobó Benjamin el 12/12/2026 y está puesta en los diez prompts de tareas programadas encendidos. El punto 9 (22/12) lo llevan cuatro: Médico, Auditor, Contable y Weekly Review.
 - Las instrucciones del proyecto vigentes son la v25 (`3_Sistema/20261228_CoS_Instrucciones_Proyecto_v25.md`). Si las pegadas en el proyecto dicen otra cosa, manda este Reglamento con el Registro.
 - Este fichero no lleva fecha en el nombre (decisión 5). Antes de sobrescribirlo, la versión anterior se guarda en `9_Archivo/<AAAA-MM>/`. Historial al final.
@@ -76,7 +76,7 @@ Todo lo que entra sin su sí se le cuenta después, en el Registro, con su vuelt
 ### 2.5 Tareas
 - El CoS no crea tareas para otras personas. Un compromiso de un tercero no es una tarea. Excepción: algo que Benjamin ha pedido y espera, formulado con su verbo. En la duda, se pregunta.
 - Las tareas next o review sin fecha y sin tarjeta reciben fecha automática a 7 días laborables.
-- Un correo que espera respuesta nunca se convierte en tarea: se convierte en borrador. Lo que falte va como `[FALTA: …]` en su sitio y listado arriba. No se inventa nada.
+- Un correo que espera respuesta **de Benjamin** nunca se convierte en tarea: se convierte en borrador. Si le toca contestar a otro (va en copia, o la petición es para otra persona del correo), no hay borrador. Un borrador que Benjamin borra queda descartado y no se rehace para el mismo correo (29/12/2026). Lo que falte va como `[FALTA: …]` en su sitio y listado arriba. No se inventa nada.
 - Un borrador por hilo. Desde un chat, los borradores se crean con el job `draft`, que retira el borrador anterior del CoS si está intacto.
 - Un lead de Galaxia 31 nunca crea una tarea.
 
@@ -174,3 +174,4 @@ Las instrucciones del proyecto pasan a español a partir de la v20 (decisión 6 
 - v1.4 · 22/12/2026 · Punto 9 del prompt base (parte 3): comprobar el resultado donde queda guardado, y el correo manda sobre una nota de tarea. Aprobado por Benjamin el 14/12/2026. Parte 2.12 y cabecera al día. Copia previa en `9_Archivo/2026-12/20261222_COS_Reglamento_ANTES_punto9.md`.
 - v1.4.1 · 23/12/2026 · La regla de un solo sitio apunta al CRM o al Excel según la `fuente` de cada propiedad y al documento de embudos. Copia previa en `9_Archivo/2026-12/20261223_COS_Reglamento_ANTES_embudos_crm.md`. (Hasta el 28/12 figuraba como v1.3.4.)
 - v1.4.2 · 28/12/2026 · Cabecera al día (instrucciones v25, punto 9 en cuatro prompts), Executor apagado del todo e Historial en orden de fecha. Copia previa en `9_Archivo/2026-12/20261228_COS_Reglamento_ANTES_cierre.md`.
+- v1.4.3 · 29/12/2026 · Regla de borradores de la parte 2.5: solo si le toca contestar a Benjamin, y un borrador borrado no se rehace (Benjamin, chat). Copia previa en `9_Archivo/2026-12/20261229_COS_Reglamento_ANTES_a_quien_toca.md`.

@@ -137,7 +137,7 @@ def run(dry=False):
             try:
                 import llm as _llm
                 llm = _llm
-                if not (llm.disponible() and llm.presupuesto_restante() > 10):
+                if not (llm.disponible() and llm.presupuesto_restante() > 0):  # 29/12/2026: las citas van primero; los textos paran antes
                     log("galaxia31_citas: juez no disponible")
                     continue  # 28/12/2026: antes break; dejaba sin procesar los chats con la cita ya en cache
                 res["juez"] += 1

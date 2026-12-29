@@ -74,7 +74,7 @@ def run(dry=False):
                 continue
             try:
                 import llm
-                if not (llm.disponible() and llm.presupuesto_restante() > 10):
+                if not (llm.disponible() and llm.presupuesto_restante() > 0):  # 29/12/2026: las citas van primero; los textos paran antes
                     log("embudo_citas: juez no disponible")
                     continue
                 res["juez"] += 1
@@ -111,6 +111,7 @@ def run(dry=False):
             if any((e.get("extendedProperties", {}).get("private", {}) or {}).get("cos_cita_clave") == clave for e in propios):
                 continue
             body = gc._body(chat, cita)
+            body["description"] = body["description"].replace("en el chat de Galaxia", "en el chat de la promoción")
             if propios:
                 svc.events().patch(calendarId=gc.CALENDAR, eventId=propios[0]["id"], body=body).execute()
                 res["movidos"] += 1

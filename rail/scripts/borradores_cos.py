@@ -22,6 +22,9 @@ Piezas:
 - job draft con "reemplaza": {"draft_id","hash"}: reescritura. deep_dive
   comprueba la huella ANTES de crear el nuevo; si no coincide no crea nada.
   Si coincide, crea el nuevo (con su huella) y retira el viejo igual que arriba.
+- 29/12/2026 (Benjamin): una vez al dia run() retira solo los borradores del CoS intactos cuyo
+  hilo Benjamin ya contesto DESPUES de crearse el borrador. Misma via que el job: comprueba la
+  huella justo antes y guarda el texto entero en borradores_cos_retirados.jsonl.
 La huella cubre asunto, destinatarios (to/cc) y texto: cambiar cualquiera de
 las tres cuenta como "tocado". Nunca envia nada (S1)."""
 import datetime, hashlib, json, os, re, time
@@ -212,6 +215,84 @@ def _hilo(svc, thread_id, desde_iso, mi):
     return out
 
 
+
+# 29/12/2026 (L91, Benjamin): un borrador que ofrece huecos de agenda caduca con ellos.
+# Hueco = dia/mes seguido en la misma linea de una hora H:MM. Una fecha anterior a la
+# creacion del borrador es una referencia (un acta, un correo), no un hueco.
+_MESES = {m: i for i, ms in enumerate((
+    ("enero", "january", "januar"), ("febrero", "february", "februar"), ("marzo", "march", "märz"),
+    ("abril", "april"), ("mayo", "may", "mai"), ("junio", "june", "juni"), ("julio", "july", "juli"),
+    ("agosto", "august"), ("septiembre", "september"), ("octubre", "october", "oktober"),
+    ("noviembre", "november"), ("diciembre", "december", "dezember")), 1) for m in ms}
+_FECHA = re.compile(r"(?<![\d/.,])(\d{1,2})(?:/(\d{1,2})(?:/\d{2,4})?|\.(\d{1,2})\.(?:\d{4})?|\.? (?:de |of )?(%s)\b)(?!\d)"
+                    r"|\b(%s) (\d{1,2})\b(?!:)" % ("|".join(_MESES), "|".join(_MESES)), re.I)
+_HORA = re.compile(r"(?<![\d:])([01]?\d|2[0-3])[:.]([0-5]\d)(?!\d|[:.]\d| ?[€%])")
+
+
+def huecos_propuestos(texto, creado):
+    """Lista de (texto 'DD/MM HH:MM', fin del hueco) que ofrece el cuerpo del borrador."""
+    try:
+        creado = datetime.datetime.fromisoformat(str(creado))
+    except ValueError:
+        return []
+    cuerpo = re.split(r"─{5,}", texto or "")[-1]   # fuera el bloque de aviso del CoS
+    out = []
+    for linea in cuerpo.split("\n"):
+        ms = list(_FECHA.finditer(linea))
+        for i, m in enumerate(ms):
+            tramo = linea[m.end():ms[i + 1].start() if i + 1 < len(ms) else len(linea)][:60]
+            horas = [(int(h), int(mi)) for h, mi in _HORA.findall(tramo)][:2]
+            if not horas:
+                continue
+            dia = int(m.group(1) or m.group(6))
+            mes = int(m.group(2) or m.group(3) or 0) or _MESES[(m.group(4) or m.group(5)).lower()]
+            anio = creado.year + (1 if creado.month >= 11 and mes <= 2 else 0)
+            try:
+                fin = datetime.datetime(anio, mes, dia, *max(horas))
+            except ValueError:
+                continue
+            if fin >= creado:
+                out.append(("%02d/%02d %02d:%02d" % (dia, mes, fin.hour, fin.minute), fin))
+    return out
+
+
+def caducados(ahora=None):
+    """Borradores abiertos con algun hueco ya pasado; primero los que no tienen ninguno vivo."""
+    ahora = ahora or datetime.datetime.now()
+    filas = []
+    for b in (_leer(ESTADO, {}) or {}).get("abiertos") or []:
+        hs = huecos_propuestos(b.get("texto"), b.get("creado"))
+        pas = [h for h in hs if h[1] < ahora]
+        if pas:
+            filas.append({"cuenta": b.get("cuenta"), "thread_id": b.get("thread_id"), "asunto": b.get("asunto"),
+                          "para": b.get("para"), "creado": b.get("creado"),
+                          "ultimo": max(h[1] for h in hs), "pasados": len(pas), "vivos": len(hs) - len(pas)})
+    filas.sort(key=lambda f: (f["vivos"] > 0, f["ultimo"]))
+    return filas
+
+
+def retirar_contestados(abiertos, svcs):
+    """Retira los intactos cuyo hilo ya tiene un envio de Benjamin posterior al borrador.
+    Devuelve (ids retirados, errores). Un fallo en uno no para el resto."""
+    fuera, errores = [], []
+    for f in abiertos:
+        h = f.get("hilo") or {}
+        svc = svcs.get(f.get("cuenta"))
+        if not f.get("intacto") or not h.get("enviados_benjamin_despues") or svc is None:
+            continue
+        try:
+            ok, motivo, b, e = comprobar(svc, f["cuenta"], f["draft_id"], f.get("hash"))
+            if not ok:
+                continue
+            _retirar(svc, f["cuenta"], b, e, "Benjamin contestó en el mismo hilo después del borrador",
+                     "limpieza diaria: %s envío(s) suyos después del %s" % (
+                         h["enviados_benjamin_despues"], str(f.get("creado"))[:16]))
+            fuera.append(f["draft_id"])
+        except Exception as ex:
+            errores.append("retirar %s %s: %s" % (f.get("cuenta"), f.get("draft_id"), _motivo(ex)))
+    return fuera, errores
+
+
 def run():
     from config import load_config
     from mail_digest import get_service, token_listo
@@ -270,11 +351,20 @@ def run():
             if _es_cuota(ex):
                 en_cuota.add(cuenta)
     _escribir(REGISTRO, r)
-    _escribir(ESTADO, {"generado": _ahora(), "nota": "Lo escribe borradores_cos.py (etapa borradores). "
+    # limpieza diaria (29/12/2026): despues de guardar el registro, porque _retirar lo relee
+    hoy_iso, retirados = datetime.date.today().isoformat(), []
+    limpieza = est.get("limpieza") or {}
+    if limpieza.get("dia") != hoy_iso:
+        retirados, err = retirar_contestados(abiertos, svcs)
+        errores += err
+        abiertos = [a for a in abiertos if a["draft_id"] not in retirados]
+        limpieza = {"dia": hoy_iso, "retirados": len(retirados)}
+    _escribir(ESTADO, {"limpieza": limpieza, "generado": _ahora(), "nota": "Lo escribe borradores_cos.py (etapa borradores). "
                        "Solo los borradores del CoS con huella. hash=null -> tocado por Benjamin: no se toca.",
                        "abiertos": abiertos, "errores": errores})
     return {"ok": not errores, "abiertos": len(abiertos),
             "intactos": sum(1 for a in abiertos if a["intacto"]),
+            "retirados_hoy": limpieza.get("retirados", 0),
             "error": ("; ".join(errores[:4]) if errores else None)}
 
 

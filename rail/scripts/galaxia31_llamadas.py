@@ -397,7 +397,7 @@ def _mensaje(p, l, h, wl, hu, permitir=True):
     try:
         import llm
         if _LLM["ok"] is None:
-            _LLM["ok"] = bool(llm.disponible() and llm.presupuesto_restante() > 10)
+            _LLM["ok"] = bool(llm.disponible() and llm.presupuesto_restante() > 12)  # 29/12/2026: deja reserva para las citas
         if not _LLM["ok"]:
             return plantilla, False
         _LLM["llamadas"] += 1

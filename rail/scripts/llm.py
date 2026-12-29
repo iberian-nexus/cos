@@ -41,7 +41,7 @@ FALLOS = os.path.join(LOCAL, "llm_fallos.json")
 # Ya no manda: el modelo sale de cos.json (juez.modelo / juez.modelo_clasificar).
 MODELO = os.environ.get("AICOS_LLM_MODELO", "")
 TOPE_DIA = int(os.environ.get("AICOS_LLM_TOPE_DIA", "200"))
-TOPE_DIA_ESTRICTO = 40
+TOPE_DIA_ESTRICTO = int(os.environ.get("AICOS_LLM_TOPE_DIA_ESTRICTO", "70"))  # 29/12/2026 (Benjamin): 40 -> 70; el tope de 80 $/mes no cambia
 MAX_FALLOS = 2
 
 

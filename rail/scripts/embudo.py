@@ -328,6 +328,18 @@ def _es_benjamin(x):
     return _n(x.get("quien")) == "benjamin"      # las filas "CoS" son anotaciones, no toques
 
 
+HECHO_SI_ESCRIBE = re.compile(r"\s*(contestar|responder|escribir|enviar|mandar|reenviar|reply|send|write)\b", re.I)
+# 29/12/2026: mensajes del contacto que no piden respuesta («lo miro luego y te digo», «No worries at all»)
+ACUSE = re.compile(r"\b(lo miro|lo miramos|lo vemos|lo veo|te digo|te decimos|te comento|luego|m[aá]s adelante|gracias|vale|ok|okay|"
+                   r"perfecto|genial|de acuerdo|entendido|estupendo|no worries|thanks|thank you|we(?:'ll| will) (?:come back|let you know|get back)|"
+                   r"let us (?:have a look|think)|sounds good|great|danke|alles klar|melde mich|schaue)\b", re.I)
+
+
+def es_acuse(texto):
+    t = str(texto or "")
+    return bool(t) and "?" not in t and len(t) < 220 and bool(ACUSE.search(t))
+
+
 def _es_contacto(x):
     return _n(x.get("quien")) in ("contacto", "lead", "propietario", "cliente")
 
@@ -373,7 +385,7 @@ def paso(c, h, wa_msgs, hoy, prop, cal):
 
     # 1) el contacto escribio despues de nuestro ultimo toque
     if n and eventos and _es_contacto(eventos[-1]) and eventos[-1]["fecha"].date() >= ultimo \
-            and _n(eventos[-1].get("res")) not in ("cortesia", "posible descarte"):
+            and _n(eventos[-1].get("res")) not in ("cortesia", "posible descarte") and not es_acuse(eventos[-1].get("que")):
         return dict(base, tipo="llamada" if (tel and not escribe) else "mensaje", due=hoy, minstart=0, prio=0,
                     motivo="te ha escrito y no le has contestado", clase="respuesta"), None
     if eventos and _n(eventos[-1].get("res")) == "posible descarte":
@@ -418,6 +430,11 @@ def paso(c, h, wa_msgs, hoy, prop, cal):
 
     # 4) fase 1, propietario
     if c["rol"] == "propietario":
+        # 29/12/2026: el CRM no tiene «propuesta enviada» (6. Visita / Reunión -> visita hecha). Si Benjamin ya mando
+        # propuesta, mandato o encargo, se sigue la firma y no se pide otra vez «enviar la propuesta» (Esperanza, 04/01)
+        if est == "visita hecha" and any(_es_benjamin(x) and re.search(r"propuesta|mandato|encargo", str(x.get("que") or ""), re.I)
+                                         for x in eventos):
+            est = "propuesta enviada"
         if est == "visita hecha":
             return dict(base, tipo="mensaje", due=max(_prox_lab(ult_act + datetime.timedelta(days=1)), hoy), minstart=0, prio=1,
                         motivo="enviar la propuesta de mandato", clase="propuesta"), None
@@ -536,7 +553,7 @@ def texto_valido(t):
 def texto_juez(p, c, prop, eventos):
     try:
         import llm
-        if not llm.disponible() or llm.presupuesto_restante() <= 5:
+        if not llm.disponible() or llm.presupuesto_restante() <= 12:  # 29/12/2026: deja reserva para las citas
             return None
         dossier = {"idioma": idioma_wa.NOMBRE.get(c.get("idioma") or "es"),
                    "propiedad": prop.get("nombre"), "objeto": prop.get("objeto"), "reglas": prop.get("reglas", []),
@@ -965,6 +982,16 @@ def interaccion_a_fila(it):
     if m:
         f = f.replace(hour=int(m.group(1)), minute=int(m.group(2)))
         s = s[m.end():]
+    elif it.get("created_date") and f != datetime.datetime.min:
+        # 29/12/2026: sin «[HH:MM]» se usa la hora de creacion (Madrid) si es del mismo dia; antes quedaba a las 00:00
+        try:
+            from zoneinfo import ZoneInfo
+            cr = datetime.datetime.fromisoformat(str(it["created_date"]).replace("Z", "")[:19]).replace(tzinfo=datetime.timezone.utc)
+            cr = cr.astimezone(ZoneInfo("Europe/Madrid")).replace(tzinfo=None)
+            if cr.date() == f.date():
+                f = cr
+        except Exception:
+            pass
     q = QUIEN_RE.match(s)
     if q:
         quien = "Benjamin" if q.group(1).lower() == "benjamin" else ("CoS" if q.group(1).lower() == "cos" else
@@ -1055,6 +1082,11 @@ def leer_crm(prop, crm=None):
         conf = [x for x in v if x.get("next_step_date") or x.get("next_step")]
         if conf and cid in por_id:
             u = conf[-1]
+            # 29/12/2026: «contestar/escribir/enviar...» ya esta hecho si despues Benjamin escribio a ese contacto
+            # (Esperanza: la nota del CoS decia «contestar sobre el precio» y Benjamin contesto a las 11:35)
+            if HECHO_SI_ESCRIBE.match(str(u.get("next_step") or "")) and any(
+                    x["quien"] == "Benjamin" and x["canal"] in ("WhatsApp", "Email") and x["fecha"] > u["fecha"] for x in v):
+                continue
             por_id[cid]["accion"] = (str(u.get("next_step") or "") + (" aplazado" if por_id[cid]["accion"] == "aplazado" else "")).strip()
             por_id[cid]["proxima"] = u.get("next_step_date")
     meta = dict(property=p, pid=pid, smids=smids, n_opps=len(opps), n_dems=len(dems), n_its=len(its))
@@ -1139,7 +1171,7 @@ def escribir_crm_lead(crm, prop, conf, ev, pid, resp=None, pend=None):
     opp = (opp.get("body") if isinstance(opp, dict) and "body" in opp else opp) or {}
     crm.llamar("create_interaction", escribir=True, date=ev["fecha"].date().isoformat(), channel="Otro" if canal == "Idealista" else "Email",
                contact=ev.get("nombre") or tel, summary="[%s] Lead: %s%s" % (ev["fecha"].strftime("%H:%M"), "Idealista: " if canal == "Idealista" else "", ev.get("que") or ""),
-               outcome="Pide información", related_entity="Opportunity", related_record=opp.get("id") or did,
+               outcome="Pide información", related_entity="Demand" if did else "Opportunity", related_record=did or opp.get("id"),
                related_opportunity=opp.get("id"), related_property=pid, source_message_id=ev.get("enlace") or "",
                related_responsible_email=resp)
     if pend is not None:
@@ -1155,6 +1187,9 @@ def escribir_crm_whatsapp(crm, fila, contacto, pid, resp=None, pend=None):
     rel = {"related_entity": contacto["crm_tipo"], "related_record": contacto["crm_id"], "related_property": pid}
     if contacto["crm_tipo"] == "Opportunity":
         rel["related_opportunity"] = contacto["crm_id"]
+        if contacto.get("demand_id"):
+            # 29/12/2026: la ficha del cliente en el CRM es la Demand; enlazada a la Opportunity no salia en su historial
+            rel.update(related_entity="Demand", related_record=contacto["demand_id"])
     crm.llamar("create_interaction", escribir=True, date=fila["fecha"].date().isoformat(), channel="WhatsApp",
                contact=contacto["nombre"], summary="[%s] %s: %s" % (fila["fecha"].strftime("%H:%M"), quien, fila["que"]),
                source_message_id=fila["ids"][0], related_responsible_email=resp, **rel)
@@ -1440,16 +1475,20 @@ def run(dry=False, ahora=None):
     maxdia = int(cal.get("max_bloques_dia", 3))
     pend = sorted(pasos, key=lambda p: (p["prio"], p["due"], p["clave"], p["id"]))
     plan, usados = [], set()
+    # 28/12/2026: paso con fecha y hora pactadas (p. ej. «llamar a Lucia a las 12:00») va a esa hora ese dia, aunque el dia
+    # este ocupado, de viaje, sea festivo o fin de semana: es un compromiso. 29/12: tambien sabado y domingo (la llamada con
+    # Lucia del sabado 02/01 acababa el lunes 04/01 a las 13:30). Dentro del horizonte del calendario (dias[-1]).
+    for p in [p for p in pend if p["clase"] == "manual" and p["minstart"] and hoy <= p["due"] <= dias[-1]]:
+        k = (p["clave"], p["id"])
+        if k in usados:
+            continue
+        dia = p["due"]
+        e = next((e for e in vivos_ibn if es_propio(e) and e.get("start", {}).get("dateTime", "").startswith(dia.isoformat())
+                  and (e["extendedProperties"]["private"].get("embudo"), e["extendedProperties"]["private"].get("contacto")) == k
+                  and _m(e["start"]["dateTime"][11:16]) == p["minstart"]), None)
+        plan.append((dia, p["minstart"], p["minstart"] + DUR[p["tipo"]], p, e))
+        usados.add(k)
     for dia in dias:
-        # 28/12/2026: paso con fecha y hora pactadas (p. ej. «llamar a Lucia a las 12:00» el 30/12) va a esa hora ese dia,
-        # aunque el dia este marcado como viaje u ocupado: es un compromiso. Antes se iba al siguiente dia libre (04/01).
-        for p in [p for p in pend if (p["clave"], p["id"]) not in usados and p["clase"] == "manual" and p["minstart"] and p["due"] == dia]:
-            k = (p["clave"], p["id"])
-            e = next((e for e in vivos_ibn if es_propio(e) and e.get("start", {}).get("dateTime", "").startswith(dia.isoformat())
-                      and (e["extendedProperties"]["private"].get("embudo"), e["extendedProperties"]["private"].get("contacto")) == k
-                      and _m(e["start"]["dateTime"][11:16]) == p["minstart"]), None)
-            plan.append((dia, p["minstart"], p["minstart"] + DUR[p["tipo"]], p, e))
-            usados.add(k)
         ventana = jornada(dia, cfg, dispo.get("all_day_events"))
         if not ventana:
             continue

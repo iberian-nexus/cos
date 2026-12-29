@@ -89,7 +89,7 @@ Un canal son tres piezas: quién escribe, qué lo transporta, quién lo consume.
 | 5 | **Cola de entrega** | Una sesión deja un `.md` y su `<nombre>.deliver.json` en `00_Global/deliver_queue/` | Etapa `deliver` (`deliver_queue.py`): redacción neutra, filtro S4, destino explícito, comprobación de que el fichero llegó | Drive de EPH o de WM. Retenidos en `retenidos/`, fallos en `error/` |
 | 6 | **Correo entrante** | `mail_digest.py`, tres cuentas | `WS_*/inbox_digest.json` (8 días: `messages`, `enviados`, `preguntas_sin_respuesta`) | Juez de correo, chats, tareas programadas |
 | 7 | **Archivo de correo** | Etapa `cos_correo` → `~/.aicos/correo.sqlite` (un año, tres cuentas) | Job `buscar_correo` | `00_Global/_traidos/<fecha>_busqueda_correo_<consulta>.md` |
-| 8 | **Juez de correo** | `mail_triage.py` monta el dossier y llama al juez | `llm.py` → `cos.juez` | Borrador en Gmail (uno por hilo, HTML con firma) y `1_Hoy/MAIL_TRIAGE.md`. Nunca crea una tarea |
+| 8 | **Juez de correo** | `mail_triage.py` monta el dossier y llama al juez | `llm.py` → `cos.juez` | Primero decide a quién le toca (`a_quien_toca`: benjamin, otro, nadie). Solo si es Benjamin: borrador en Gmail (uno por hilo, HTML con firma). Todo queda en `1_Hoy/MAIL_TRIAGE.md`. Nunca crea una tarea |
 | 9 | **WhatsApp** | Lista blanca `2_Ajustes/WhatsApp_Chats.xlsx`; `cos_whatsapp` guarda los mensajes y reescribe `WS_*/whatsapp_conversaciones.md` (60 días, hasta 40 mensajes por chat) | `whatsapp_triage.py` + juez; dictados por el canal 2 con `tipo: whatsapp` | Tablero, pestaña «💬 WhatsApp», con enlace `wa.me`. Encargos claros → tarea `<WS>-AAAAMMDD-W<n>`. Un lead de Galaxia 31 nunca crea tarea |
 | 10 | **Reuniones y notas de voz** | Audio en `5_Reuniones/entrada/` (Benjamin) y notas de Gemini (`notas_gemini.py`, tres cuentas) | `reuniones_transcribe.py` (whisper local) → `reuniones_index.json` → `reuniones_juez.py`, hasta 3 por pasada completa | Tareas `<WS>-AAAAMMDD-R<n>` con cita literal, notas en tareas, dudas en Hoy «🎙». Empresa por origen; sin origen claro, «sin confirmar» |
 | 11 | **ClickUp (solo EPH)** | Entrada: `clickup_ingress.py` (toda tarjeta EPH asignada a Benjamin nace como tarea, sin modelo). Salida: `clickup_sync.py` deja jobs en `00_Global/clickup_jobs/` | `clickup_push.py`: cuatro filtros (origen EPH, campos permitidos, workspace real `9015492016`, estado válido en esa lista) y comentario de rastro; si el comentario falla, revierte | ClickUp. Dudas de duplicado: `clickup_ingress/revisar/` y Hoy «🔁». Control diario: `espejo_clickup_sombra.md` |
@@ -319,7 +319,7 @@ Todo `.py` del primer nivel de `scripts/` tiene que estar nombrado aquí o la et
 | `galaxia_llamadas` | `galaxia31_llamadas.py` | L-V: bloques de 15 minutos en el calendario IBN para llamar a leads |
 | `entidades` | `entidades_harvest.py` | Entidades por empresa para el filtro S4 → `entidades.json` |
 | `mail_triage` | `mail_triage.py` | Juez de correo → borrador (canal 8). Aprende de lo que Benjamin envía |
-| `borradores` | `borradores_cos.py` | Cada 2 horas: huella y estado de cada borrador del CoS |
+| `borradores` | `borradores_cos.py` | Cada 2 horas: huella y estado de cada borrador del CoS. Una vez al día retira los intactos cuyo hilo Benjamin ya contestó (29/12/2026; el recuento sale en `pipeline_status.json`, `retirados_hoy`). `caducados()` lo usa `tablero.py` para avisar en Hoy de los borradores con huecos ya pasados |
 | `whatsapp_chats` | `whatsapp_probe.py` | Una vez al día: chats nuevos al final de `WhatsApp_Chats.xlsx`, sin marcar |
 | `whatsapp` | `whatsapp_triage.py` | Juez de WhatsApp, leads de Galaxia, dictados, aprendizaje (canal 9) |
 | `cos_whatsapp` | (`~/cos`, `cos/whatsapp.py`) | Mensajes de la lista blanca a la base; reescribe `whatsapp_conversaciones.md` |
@@ -418,7 +418,7 @@ Interruptores en `scripts/config.json`: `mail_triage.juez`, `whatsapp_triage.jue
 
 ## 10. Trampas vigentes
 
-Heredadas del Handoff y del traspaso del 12/12. Solo las que siguen siendo verdad. Las numeradas 15 a 18 vienen de `lessons.md` (reparto del 13/12/2026, Registro sección 9). Al final de la sección están las lecciones nuevas pendientes de revisión.
+Heredadas del Handoff y del traspaso del 12/12. Solo las que siguen siendo verdad. Las numeradas 15 a 18 vienen de `lessons.md` (reparto del 13/12/2026, Registro sección 9); las 19 a 21, de L91 a L93 (29/12/2026). Al final de la sección están las lecciones nuevas pendientes de revisión.
 
 1. **Shell del puente.** Es una máquina Linux con las carpetas montadas en `$HOME/mnt/`. El reloj va en UTC. `rm` no está permitido: se mueve o se renombra. Desde ahí no se lanza la pasada.
 2. **Los cambios en `scripts/` llegan al Mac por la sincronización de Drive.** Tras cambiar un script: `python3 -m py_compile`, esperar la siguiente pasada completa, mirar `pipeline_status.json`.
@@ -438,32 +438,19 @@ Heredadas del Handoff y del traspaso del 12/12. Solo las que siguen siendo verda
 16. **Un permiso del sistema operativo concedido desde la Terminal no vale para launchd.** Las pasadas programadas tienen a launchd como proceso responsable y no ven el permiso (Calendario, TCC). Un cambio que depende de un permiso se prueba en una pasada programada, no con `launchctl kickstart` desde la Terminal. (L21)
 17. **whisper.cpp.** Nunca `-l auto`: fija el idioma con los 30 primeros segundos y alucina el resto. El idioma sale del nombre del fichero (`_ES`, `[es]`). Con `-mc 0` (sin arrastre de contexto), `-et` y `-lpt` altos y búsqueda en haz. Un detector manda a `error/` lo que repita más del 30 % de líneas. Whisper no cambia de idioma dentro de un fichero: en una reunión con varios idiomas se marca el dominante. Comprobado el 13/12/2026 en `reuniones_transcribe.py`: el detector `_repeticion` y el freno `-mc 0` están. Los valores de `-et` y `-lpt` no los releí. [Probable] (L57)
 18. **El correo de Gemini es el resumen.** La transcripción completa está en el Google Doc que enlaza ese correo. `notas_gemini.py` la exporta por la API de Drive con un token de solo lectura por cuenta (`drive_<cuenta>.json`). Activar la API se hace con la cuenta dueña del proyecto de Google Cloud (IBN) y autorizar el token con la cuenta dueña de los datos (EPH). Si no puede, usa el resumen y lo avisa con 🔧. (L65)
+19. **Un borrador con huecos de agenda caduca con el último hueco.** Desde el 29/12/2026 `borradores_cos.caducados()` lee las fechas con hora de cada borrador abierto y Hoy las enseña en «⌛ Borradores con fechas ya pasadas». Solo avisa: el borrador no se toca. No ve los huecos sin hora («el jueves por la mañana»). (L91)
+20. **Quien cambia cómo se lee un correo, lo cambia en todas partes.** Antes de tocar una lectura de Gmail (HTML, citas, borradores, recortes): grep de `threads().get` y `messages().get` en `scripts/`, y cada lector se corrige o se descarta por escrito en la misma cura. Un borrador nunca prueba que algo se dijo. (L92)
+21. **Las huellas de valor se comparan por tipo.** Números como números, con tolerancia; texto como texto. `contable_push.py` lo hace desde el 28/12/2026. Quien reemite un job rechazado lee antes el valor actual y archiva el rechazado que sustituye. (L93)
 
 ### Lecciones pendientes de revisión
+
+- 29/12/2026 (chat de borradores) · **Una marca de «ya hecho» por grupo no puede guardar solo el último elemento.** `mail_triage` guardaba un único mensaje por hilo; con dos mensajes recientes se pisaban y el juez los repetía en cada pasada (unas 2.650 de 2.918 llamadas de correo en diciembre). La señal estaba a la vista: muchas más llamadas que correos. Quien mida el gasto del juez compara llamadas con correos distintos, no solo el importe.
 
 Aquí escriben el Médico y el Auditor sus lecciones nuevas, siempre al final de esta sección, justo encima de «## 11. Cambios», con el número siguiente a la última y la marca «pendiente de revisar por Benjamin». Cuando Benjamin revisa una, la pasa a la lista numerada de arriba, a la guía de entregables o al Reglamento, o la descarta. Quien añade una lección actualiza la línea siguiente.
 
 Última lección numerada: L93
 
-#### L91 — Un borrador que propone huecos de agenda caduca con el último hueco
-**Fecha:** 05/12/2026 · **Coste:** dos noches seguidas el Médico tuvo que reescribir borradores cuyos huecos ya habían pasado: Israel Cohen (Powerfill), con huecos del 1 al 3/12, cuatro días esperando; y Danblar (Lluís y Jorge), que ofrecía el viernes 4/12 a las 14:00. Ninguno salió mientras era válido.
-El triaje escribe la propuesta con la agenda del día, pero el borrador no lleva fecha de caducidad y nadie lo mira hasta que el Médico pasa. Un borrador así no es neutro: si Benjamin lo envía tarde, propone una cita imposible. Es el caso de L38 aplicado a los borradores.
-**Lección:** todo borrador que propone o acepta una fecha guarda esa fecha como caducidad (el último hueco propuesto). Llegada la fecha sin envío, el raíl lo marca en Hoy o lo rehace con huecos nuevos del calendario, sin esperar a la noche. Los huecos se escriben siempre en hora de Madrid con la zona escrita.
-*(Médico 05/12/2026, pendiente de revisar por Benjamin; parte 20261205_Medico_Parte.md)*
-*Clasificada el 13/12/2026: causa «Juicio automático mal calibrado» (como L38, estado interpretativo sin caducidad). El diseño nuevo la previene con una regla de caducidad con prueba de escenario. Que `reglas/caducidad` cubra hoy los borradores con fecha propuesta no está comprobado [Suponiendo]. Sigue vigente como trampa.*
-
-#### L92 — Lo que un lector del correo ya sabe, el lector de al lado no lo sabe
-**Fecha:** 08/12/2026 · **Coste:** dos borradores con un hecho falso en cinco días. El 04/12, a Victor (NetworkCore) se le contestaba que su correo había llegado vacío: `mail_digest` ya leía los correos solo en HTML desde el 14/10 y `mail_triage` no. El 07/12, el borrador a CARTS citaba como fuente un «correo enviado» el 04/12 que era un borrador sin enviar: la función que aprende de los enviados ya saltaba los borradores y la que lee el hilo para el juez, en el mismo fichero, no.
-Gmail se lee desde varias funciones y cada arreglo se hizo solo en la que falló. La otra siguió con el fallo hasta que dio la cara en un texto a un tercero.
-**Lección:** al corregir cómo se lee un correo (HTML, citas, borradores, recortes), se buscan con grep todas las lecturas de Gmail en `scripts/` (`threads().get`, `messages().get`) y se corrigen o se descartan por escrito en la misma cura. Un borrador nunca es prueba de que algo se dijo.
-*(Médico 08/12/2026, pendiente de revisar por Benjamin; parte 20261208_Medico_Parte.md)*
-*Clasificada el 13/12/2026: causa «Contrato en prosa que se desincroniza» (como L77 y L81: el arreglo llegó a una de varias copias). El diseño nuevo la previene con un adaptador por fuente (`correo.py`). Que todas las lecturas de Gmail de `scripts/` pasen ya por él no está comprobado [Suponiendo]. Sigue vigente como trampa.*
-
-#### L93 — Una huella numérica comparada como texto rechaza el mismo número
-**Fecha:** 28/12/2026 · **Coste:** dos jobs de la casilla 46 del Resumen 303 (T4) de IBN estuvieron seis días en `contable_jobs/rechazados` con aviso en REPARAR y en el Tablero. El 22/12 `contable_push.py` rechazó el job del 19/12 porque la hoja guardaba -36 y el job esperaba -36.0. La reemisión del 24/12 llegó cuando otra pasada ya había dejado la celda en -63,57, y también cayó. Desde entonces la revisión contable manda la casilla 46 en un job aparte por miedo a otro rechazo.
-`set_celda` compara `str(actual)` con `str(esperado)`. Para un número eso no es una huella: es su forma de escribirse. Y lo rechazado no lo consume nadie, así que una reemisión que no lee la celda en ese momento nace vieja.
-**Lección:** las huellas de valor se comparan por tipo: números como números (con tolerancia de céntimo), texto como texto. Quien reemite un job rechazado lee el valor actual justo antes y, en la misma sesión, archiva el rechazado que sustituye.
-*(Médico 28/12/2026, pendiente de revisar por Benjamin; parte 20261228_Medico_Parte.md)*
+Ninguna pendiente. L91, L92 y L93 las revisó Benjamin el 29/12/2026: son las trampas 19 a 21.
 
 ## 11. Cambios
 
@@ -486,3 +473,5 @@ Quien añade o cambia un canal, un job, un script o una tarea programada cambia 
 - 28/12/2026 · Etapa `embudo_citas` (`scripts/embudo_citas.py`) tras `embudos`: las citas con día y hora exactos pactadas por WhatsApp en las propiedades del motor (clientes y propietarios) van como bloque ocupado a IBN (`cos_cita=1`, `cos_cita_lead=<clave>:<contacto>`). Reutiliza `galaxia31_citas.py` sin tocarlo; estado en `WS_WhyMalaga/embudo_citas_estado.json`. Copia previa `9_Archivo/scripts__archiv/20261228_run_pipeline_ANTES_embudo_citas.py`. Detalle: Registro, 28/12.
 - 28/12/2026 · `scripts/idioma_wa.py` (nuevo, lo usan `embudo.py` y `galaxia31_llamadas.py`): el WhatsApp sugerido va en el idioma de su chat (español, inglés o alemán; sin chat, el campo de idioma del CRM; si no, español). Los dos motores aceptan textos que empiezan por Hi/Hallo además de Hola. Detalle: Registro, 28/12.
 - 28/12/2026 · Executor apagado del todo (Benjamin). Cambian `sesion_delta.py` y `tablero.py` (qué pasa con `EJECUTAR:` y con un OK en Hoy), el prompt del Scan L-V y las secciones 3, 5 y 7 de este documento. `contable_push.py` compara los números como números en `valor_esperado_actual` (L93). Detalle y vuelta atrás: Registro, «28/12/2026 · Executor apagado y cierre del rediseño». Versión anterior: `9_Archivo/2026-12/20261228_COS_Arquitectura_ANTES_executor.md`.
+- 29/12/2026 · L91 a L93 revisadas por Benjamin: trampas 19 a 21. Sección «⌛» nueva en Hoy (`borradores_cos.py`, `tablero.py`). Detalle y vuelta atrás: Registro, 29/12/2026. Versión anterior: `9_Archivo/2026-12/20261229_COS_Arquitectura_ANTES_lecciones.md`.
+- 29/12/2026 · `mail_triage.py`: un juicio por mensaje nuevo (fin de las repeticiones), el juez decide a quién le toca, los borradores borrados quedan descartados y el aprendizaje sobrevive a un nuevo juicio del hilo. `mail_triage_estado.json` gana `vistos`, `previos` y `descartado`; `correo_aprendizaje.jsonl` gana los tipos `medida` y `descartado`. Detalle y vuelta atrás: Registro, «29/12/2026 · Borradores de correo». Versión anterior: `9_Archivo/2026-12/20261229_COS_Arquitectura_ANTES_a_quien_toca.md`.

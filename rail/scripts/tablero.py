@@ -384,7 +384,7 @@ DIAS_COLA = 14   # sin movimiento -> sale del Tablero y baja a la hoja Cola
 DIAS_COLA_REVIEW = 7   # entregables en review sin tocar -> Cola antes (29/09/2026)
 MOSTRAR_INDICIOS = False  # 29/09/2026: el "¿HECHA?" por parecido era ruido (3 de 4 falsos)
 REVIEW_EN_HOY = 5
-_SEC_MARKS = ("🔴", "⏲", "🧹", "📋", "⏱", "▶", "📄", "👤", "❓", "🏷")
+_SEC_MARKS = ("🔴", "⏲", "🧹", "📋", "⏱", "▶", "📄", "👤", "❓", "🏷", "⌛")
 # COS-20261014-S10 (1): tareas abiertas cuya siguiente_accion empieza por
 # "Benjamin:" (o "Benjamin (S5):", "BB:") son SUYAS, no del Executor. Se ven en Hoy
 # en su propio bloque; no se toca su estado. La X solo quita la linea (7 dias).
@@ -1221,6 +1221,9 @@ def _capturar_acciones_hoy(st, tasks_by_id):
                     if seccion == "❓":  # COS-20261014-S11: clave estable por hilo
                         _mh = _re.search(r"\bhilo ([0-9a-f]{10,})\b", t)
                         if _mh: clave = "hilo:" + _mh.group(1)
+                    if seccion == "⌛":  # L91: clave propia, no tapa la pregunta del mismo hilo
+                        _mh = _re.search(r"\bhilo ([0-9a-f]{10,})\b", t)
+                        if _mh: clave = "borr:" + _mh.group(1)
                     # 11/12/2026 (D6, Benjamin: "con un boton"): en la seccion 🏷 la celda
                     # Accion confirma la empresa. OK = la propuesta; EPH/WM/NEX = esa.
                     if seccion == "🏷":
@@ -1858,6 +1861,29 @@ def write_board(force=False):
                 _line("…y %d más en los digests (preguntas_sin_respuesta)." % (len(_pq) - PREGUNTAS_EN_HOY), body, bullet=True)
     except Exception as _e:
         log("tablero: seccion preguntas fallo (%s)" % _e)
+    # 2-quater) ⌛ BORRADORES CON HUECOS PASADOS (29/12/2026, L91): el correo ofrece dias
+    #     que ya no existen. Solo avisa; el borrador no se toca.
+    try:
+        import borradores_cos as _bc
+        from config import load_config as _lcfg
+        _cad = [b for b in _bc.caducados() if ("borr:%s" % b.get("thread_id")) not in _avisos_desc]
+        if _cad:
+            _sec("⌛ Borradores con fechas ya pasadas: cámbialas antes de enviar · X quita la línea")
+            _ctas = _lcfg().get("mail_accounts", {})
+            for b in _cad[:8]:
+                _r = hoy_r[0]
+                _pa = b.get("para"); _pa = ", ".join(_pa) if isinstance(_pa, list) else str(_pa or "")
+                _q = ("no queda ningún hueco (el último, %s)" % b["ultimo"].strftime("%d/%m %H:%M")) if not b["vivos"] else (
+                     "%d de %d huecos pasados" % (b["pasados"], b["pasados"] + b["vivos"]))
+                _line("%s · %s · «%s» · %s · hilo %s" % (str(b.get("cuenta") or "").upper(), _pa[:40],
+                      str(b.get("asunto") or "")[:55], _q, b.get("thread_id")), body, bullet=True)
+                _u = "https://mail.google.com/mail/u/?authuser=%s#all/%s" % (
+                    (_ctas.get(b.get("cuenta")) or {}).get("email", ""), b.get("thread_id"))
+                _lc = hoyws.cell(row=_r, column=4, value="Abrir hilo"); _lc.hyperlink = _u; _lc.font = link
+            if len(_cad) > 8:
+                _line("…y %d más." % (len(_cad) - 8), body, bullet=True)
+    except Exception as _e:
+        log("tablero: seccion borradores caducados fallo (%s)" % _e)
     # 2a) 🧹 POSIBLEMENTE OBSOLETAS (02/10/2026, decision de Benjamin): la Weekly Review
     #     juzga las candidatas de obsoletas.py. Las claramente superadas las cierra ella
     #     por delta; las dudosas las deja en 00_Global/YYYYMMDD_obsoletas_veredicto.json
