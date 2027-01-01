@@ -971,8 +971,32 @@ def run(dry=False):
     manuales = _manuales(propios, por_nombre, hoy)
     if manuales:
         pasos = [p for p in pasos if p["id"] not in manuales]
+    # 01/01/2027 (igual que embudo.py, 28/12): con una cita pactada (bloque cos_cita de galaxia31_citas.py) no se planifica
+    # otro paso de ese lead antes de la cita ni ese dia: evita dos bloques para la misma visita o llamada.
+    citas = {}
+    if svc is not None:
+        try:
+            r = svc.events().list(calendarId=CALENDAR, timeMin=_iso_local(dias[0]), timeMax=_iso_local(dias[-1] + datetime.timedelta(days=15)),
+                                  privateExtendedProperty="cos_cita=1", singleEvents=True, maxResults=250).execute()
+            for ev in r.get("items", []):
+                pv = (ev.get("extendedProperties", {}).get("private", {}) or {})
+                d0 = ev.get("start", {}).get("dateTime", "")[:10]
+                if pv.get("cos_cita_lead") and d0:
+                    citas[pv["cos_cita_lead"]] = max(citas.get(pv["cos_cita_lead"], ""), d0)
+        except Exception as e:
+            log("galaxia31_llamadas: no leo las citas (%s)" % e)
+    if citas:
+        pasos = [p for p in pasos if not (citas.get(p["id"]) and p["due"].isoformat() <= citas[p["id"]])]
     pendientes = sorted(pasos, key=lambda p: (p["prio"], p["due"], -(p["n"]), p["id"]))
     plan, usados = [], set()
+    # 01/01/2027 (igual que embudo.py, 29/12): fecha y hora fijadas van a esa hora ese dia aunque sea fin de semana,
+    # festivo, viaje u ocupado (la llamada con Lucia del sabado 02/01 acababa el lunes). Dentro del horizonte.
+    for p in pendientes:
+        if p["motivo"] == "fecha fijada" and p["minstart"] and hoy <= p["due"] <= dias[-1]:
+            ev = next((ev for ev in exist.get(p["id"], []) if ev["start"].get("dateTime", "")[:10] == p["due"].isoformat()
+                       and _m(ev["start"]["dateTime"][11:16]) == p["minstart"]), None)
+            plan.append((p["due"], p["minstart"], p["minstart"] + DUR[p["tipo"]], p, ev))
+            usados.add(p["id"])
     for dia in dias:
         ventana = jornada(dia, cfg)
         if not ventana:

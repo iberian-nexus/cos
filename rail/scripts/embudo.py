@@ -517,7 +517,7 @@ def _texto_plantilla(p, c, prop):
     if k == "revision":
         return "%s%s ¿Sigues interesado en %s? Si ya no, dímelo y lo cierro." % (hola, pres, obj)
     if k == "ultimo":
-        return "%s%s No quiero molestarte. Si %s ya no te encaja, dímelo y no te escribo más." % (hola, pres, obj)
+        return "%s%s ¿Sigue encajándote %s? Si prefieres retomarlo más adelante, me lo dices sin problema." % (hola, pres, obj)  # 01/01/2027: sin ultimatum (regla de Galaxia del 22/12)
     if k == "firma":
         return "%s%s ¿Pudieron mirar el encargo que les envié? Si hay algo que ajustar, lo vemos." % (hola, pres)
     if k == "propuesta":
@@ -536,7 +536,7 @@ WhatsApp que Benjamin enviara a mano a un contacto de una propiedad, segun el pa
 entera (Excel y chat) y escribes lo que encaja con lo ultimo que se hablo: si ya le escribio, no repitas lo mismo;
 si ya hablaron, no te presentes. No inventes nada: lo que falte va como [FALTA: ...]. Sin el telefono de Benjamin,
 sin '+ IVA', solo precios publicados. Frases cortas, cercano, directo. Prohibido: "no es X, sino Y", enumeraciones
-de tres, rayas en medio de frase, "con calma", cierres de poster. Sin firma. Escribe en el idioma del campo "idioma" (el que se usa en su chat) y empieza
+de tres, rayas en medio de frase, "con calma", cierres de poster. Nunca suena a ultimatum: jamas "ultima vez", "ultimo mensaje", "no te escribo mas" ni parecido. Sin firma. Escribe en el idioma del campo "idioma" (el que se usa en su chat) y empieza
 por el saludo de ese idioma ("Hola <nombre>,", "Hi <name>,", "Hallo <Name>,")."""
 ESQUEMA_TEXTO = '{"texto": "mensaje de WhatsApp", "guion": "una o dos frases para la llamada", "faltan": ["..."]}'
 
@@ -546,6 +546,9 @@ def texto_valido(t):
     if not t or not (20 <= len(t) <= 520) or not idioma_wa.empieza_bien(t):
         return False
     bajo = t.lower()
+    # 01/01/2027: misma barrera anti-ultimatum que Galaxia (22/12)
+    if re.search(r"(ultima vez|\u00faltima vez|ultimo mensaje|\u00faltimo mensaje|ultima oportunidad|\u00faltima oportunidad|no te escribo m|no volver\u00e9 a escribir|no te escribir\u00e9|ultim\u00e1tum|ultimatum|last message|last time i|won't write again|letzte nachricht)", bajo):
+        return False
     return not ("\u2014" in t or "\u2013" in t or "+ iva" in bajo or "con calma" in bajo or "660 588 816" in t
                 or "660588816" in t or "[falta" in bajo or "no es " in bajo and ", sino" in bajo)
 

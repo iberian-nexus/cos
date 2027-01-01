@@ -448,9 +448,21 @@ Heredadas del Handoff y del traspaso del 12/12. Solo las que siguen siendo verda
 
 Aquí escriben el Médico y el Auditor sus lecciones nuevas, siempre al final de esta sección, justo encima de «## 11. Cambios», con el número siguiente a la última y la marca «pendiente de revisar por Benjamin». Cuando Benjamin revisa una, la pasa a la lista numerada de arriba, a la guía de entregables o al Reglamento, o la descarta. Quien añade una lección actualiza la línea siguiente.
 
-Última lección numerada: L93
+Última lección numerada: L95
 
 Ninguna pendiente. L91, L92 y L93 las revisó Benjamin el 29/12/2026: son las trampas 19 a 21.
+
+#### L94 — La tabla de latidos mide huellas, no el interruptor
+**Fecha:** 01/01/2027 · **Coste:** WM Partner-Outreach lleva apagada desde el 24/12/2026 12:19 UTC (`enabled: false` en list_triggers) sin nota en el nombre, en el Registro ni en la Arquitectura, que la sigue dando como encendida en 7.1 y 7.2. El miércoles 30/12 no salieron borradores a partners DACH. `latidos.json` la marca `vencido` desde el 31/12, la etapa sigue en verde y el Médico, semanal, no la verá hasta el lunes 04/01.
+`latidos.py` compara la última huella con `periodo_max_h`, no lee `enabled`. Una tarea semanal apagada pasa 8 días como «ok» y después queda «vencido», que no pone nada en rojo. Es L74 otra vez, ahora dentro de la herramienta que nació para cerrarlo: el control existe y mira otra cosa.
+**Lección:** un control de roster compara también el interruptor (`enabled`) con el «Esperado» de la tabla, y un apagado sin línea en la tabla o en el Registro sale en rojo la misma pasada. Quien apaga una tarea cambia su fila de 7.2 en el mismo paso.
+*(Auditor 01/01/2027, pendiente de revisar por Benjamin; informe 20270101_COS_Auditoria_Sistema_v1.md)*
+
+#### L95 — Un detector de «atendido» que descarta el delta que transporta la orden marca pendiente todo lo aplicado en el acto
+**Fecha:** 01/01/2027 · **Coste:** el 01/01/2027 hay 30 tareas abiertas con `comentario_estado` «PENDIENTE: no consta trabajo sobre esta tarea» y las 30 cambiaron siguiente_accion, deadline o estado en el mismo delta que trajo el comentario (ejemplo: NEX-20261104-S1, delta 20261223_173748_delta_sesion.json, deadline 11/01 aplicado). El Tablero lo pinta al lado de cada comentario.
+`comentario_estado.py` (L37, septiembre) solo cuenta deltas posteriores al comentario, para que el transporte no se certifique solo. Tenía sentido cuando el comentario llegaba por Entrada_CoS y el trabajo venía después. Desde D8 la voz y el chat escriben orden y cambio juntos en `sesion_delta.py` o `remotos`, y la regla convierte cada orden cumplida en una falsa alarma.
+**Lección:** cuando cambia el canal de entrada, se revisan los detectores que lo leen, no solo el canal (L90). Un cambio sustantivo en el mismo delta que el comentario cuenta como atendido; lo que no cuenta es un delta que solo copia el comentario.
+*(Auditor 01/01/2027, pendiente de revisar por Benjamin; informe 20270101_COS_Auditoria_Sistema_v1.md)*
 
 ## 11. Cambios
 
